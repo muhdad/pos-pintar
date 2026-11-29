@@ -470,6 +470,62 @@
                         <span>Subtotal</span>
                         <span class="font-mono tabular-nums font-semibold text-slate-700">Rp<span x-text="Number(subtotal).toLocaleString('id-ID')"></span></span>
                     </div>
+
+                    <!-- Diskon Selector: Rupiah (Rp) / Persentase (%) -->
+                    <div class="bg-white rounded-xl border border-slate-200/90 p-2 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-slate-600 shrink-0">Diskon</span>
+                            <div class="flex items-center gap-1 flex-1 justify-end">
+                                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 shrink-0">
+                                    <button type="button"
+                                            @click="setDiscountType('NOMINAL')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold transition"
+                                            :class="discountType === 'NOMINAL' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'">
+                                        Rp
+                                    </button>
+                                    <button type="button"
+                                            @click="setDiscountType('PERCENT')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold transition"
+                                            :class="discountType === 'PERCENT' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'">
+                                        %
+                                    </button>
+                                </div>
+                                <input type="text"
+                                       inputmode="decimal"
+                                       :value="formattedDiscountInput"
+                                       @input="setDiscountInput($event.target.value)"
+                                       :placeholder="discountType === 'PERCENT' ? '0 %' : '0'"
+                                       class="w-24 text-right text-xs font-mono font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400">
+                                <button type="button"
+                                        x-show="discount > 0"
+                                        @click="clearDiscount()"
+                                        title="Hapus diskon"
+                                        class="text-slate-400 hover:text-rose-600 text-xs font-bold px-1">
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        <div x-show="discountType === 'PERCENT'" class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1">
+                                <template x-for="pct in [5, 10, 15, 20]" :key="pct">
+                                    <button type="button"
+                                            @click="applyQuickDiscountPercent(pct)"
+                                            class="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold border transition"
+                                            :class="Number(discountInput) === pct && discountType === 'PERCENT' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'"
+                                            x-text="pct + '%'"></button>
+                                </template>
+                            </div>
+                            <span x-show="discount > 0" class="text-[10px] font-mono font-bold text-rose-600">
+                                -Rp<span x-text="Number(discount).toLocaleString('id-ID')"></span>
+                            </span>
+                        </div>
+
+                        <div x-show="discountType === 'NOMINAL' && discount > 0" class="flex justify-between text-[10px] text-rose-600 font-semibold">
+                            <span>Potongan Harga</span>
+                            <span class="font-mono font-bold">-Rp<span x-text="Number(discount).toLocaleString('id-ID')"></span></span>
+                        </div>
+                    </div>
                     
                     <!-- Total Bayar Block -->
                     <div class="p-3 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white flex justify-between items-center shadow-xs">
@@ -675,6 +731,55 @@
 
                 <!-- Drawer Totals & Bayar Button -->
                 <div class="p-3 border-t border-slate-200 bg-slate-50/80 space-y-2 shrink-0">
+                    <!-- Diskon Selector Mobile Drawer -->
+                    <div class="bg-white rounded-xl border border-slate-200 p-2 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-slate-600">Diskon</span>
+                            <div class="flex items-center gap-1">
+                                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                                    <button type="button"
+                                            @click="setDiscountType('NOMINAL')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                            :class="discountType === 'NOMINAL' ? 'bg-slate-900 text-white' : 'text-slate-600'">
+                                        Rp
+                                    </button>
+                                    <button type="button"
+                                            @click="setDiscountType('PERCENT')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                            :class="discountType === 'PERCENT' ? 'bg-emerald-600 text-white' : 'text-slate-600'">
+                                        %
+                                    </button>
+                                </div>
+                                <input type="text"
+                                       inputmode="decimal"
+                                       :value="formattedDiscountInput"
+                                       @input="setDiscountInput($event.target.value)"
+                                       :placeholder="discountType === 'PERCENT' ? '0 %' : '0'"
+                                       class="w-24 text-right text-xs font-mono font-bold text-rose-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+                                <button type="button"
+                                        x-show="discount > 0"
+                                        @click="clearDiscount()"
+                                        class="text-slate-400 hover:text-rose-600 text-xs font-bold px-1">
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between text-[10px]" x-show="discountType === 'PERCENT' || discount > 0">
+                            <div class="flex items-center gap-1" x-show="discountType === 'PERCENT'">
+                                <template x-for="pct in [5, 10, 15, 20]" :key="pct">
+                                    <button type="button"
+                                            @click="applyQuickDiscountPercent(pct)"
+                                            class="px-1.5 py-0.5 rounded-md font-mono font-semibold border"
+                                            :class="Number(discountInput) === pct ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'"
+                                            x-text="pct + '%'"></button>
+                                </template>
+                            </div>
+                            <span x-show="discount > 0" class="font-mono font-bold text-rose-600 ml-auto">
+                                Diskon: -Rp<span x-text="Number(discount).toLocaleString('id-ID')"></span>
+                            </span>
+                        </div>
+                    </div>
+
                     <div class="p-3 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white flex justify-between items-center shadow-xs">
                         <div>
                             <span class="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">Total Tagihan</span>
@@ -720,10 +825,46 @@
                 <!-- Modal Body (Scrollable) -->
                 <div class="p-4 overflow-y-auto flex-1 min-h-0 space-y-3.5">
                     <!-- Total Due Box -->
-                    <div class="text-center bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+                    <div class="text-center bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
                         <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">Total Tagihan</span>
                         <div class="text-2xl font-bold text-slate-800 font-mono tabular-nums mt-0.5">
                             Rp<span x-text="Number(finalTotal).toLocaleString('id-ID')"></span>
+                        </div>
+                        <div x-show="discount > 0" class="text-[11px] font-mono text-rose-600 font-semibold">
+                            Subtotal Rp<span x-text="Number(subtotal).toLocaleString('id-ID')"></span> &bull; Diskon -Rp<span x-text="Number(discount).toLocaleString('id-ID')"></span>
+                        </div>
+
+                        <!-- Quick Diskon di Modal Pembayaran -->
+                        <div class="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-left">
+                            <span class="text-[11px] font-bold text-slate-600 shrink-0">Diskon:</span>
+                            <div class="flex items-center gap-1">
+                                <div class="inline-flex rounded-lg bg-white p-0.5 border border-slate-200">
+                                    <button type="button"
+                                            @click="setDiscountType('NOMINAL')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                            :class="discountType === 'NOMINAL' ? 'bg-slate-900 text-white' : 'text-slate-600'">
+                                        Rp
+                                    </button>
+                                    <button type="button"
+                                            @click="setDiscountType('PERCENT')"
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                            :class="discountType === 'PERCENT' ? 'bg-emerald-600 text-white' : 'text-slate-600'">
+                                        %
+                                    </button>
+                                </div>
+                                <input type="text"
+                                       inputmode="decimal"
+                                       :value="formattedDiscountInput"
+                                       @input="setDiscountInput($event.target.value)"
+                                       :placeholder="discountType === 'PERCENT' ? '0 %' : '0'"
+                                       class="w-24 text-right text-xs font-mono font-bold text-rose-600 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                                <button type="button"
+                                        x-show="discount > 0"
+                                        @click="clearDiscount()"
+                                        class="text-slate-400 hover:text-rose-600 text-xs font-bold px-1">
+                                    ✕
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -1013,6 +1154,20 @@
                         <span>Metode</span>
                         <span class="font-semibold text-slate-800" x-text="completedOrder?.payment?.method || (completedOrder?.payments ? 'KOMBINASI' : 'CASH')"></span>
                     </div>
+                    <template x-if="Number(completedOrder?.discount_amount || 0) > 0">
+                        <div class="space-y-1 pt-1 border-t border-slate-200">
+                            <div class="flex justify-between items-center text-slate-500">
+                                <span>Subtotal</span>
+                                <span class="font-mono tabular-nums text-slate-700">Rp<span x-text="Number(completedOrder?.total_amount || 0).toLocaleString('id-ID')"></span></span>
+                            </div>
+                            <div class="flex justify-between items-center text-rose-600 font-semibold">
+                                <span>
+                                    Diskon <span x-show="completedOrder?.discount_type === 'PERCENT' && Number(completedOrder?.discount_value || 0) > 0" x-text="`(${completedOrder?.discount_value}%)`"></span>
+                                </span>
+                                <span class="font-mono tabular-nums">-Rp<span x-text="Number(completedOrder?.discount_amount || 0).toLocaleString('id-ID')"></span></span>
+                            </div>
+                        </div>
+                    </template>
                     <div class="flex justify-between items-center text-slate-500 pt-1.5 border-t border-slate-200">
                         <span class="font-bold text-slate-800">Total</span>
                         <span class="font-bold text-emerald-700 font-mono tabular-nums text-sm">Rp<span x-text="Number(completedOrder?.final_amount || 0).toLocaleString('id-ID')"></span></span>

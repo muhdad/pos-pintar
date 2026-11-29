@@ -309,9 +309,21 @@ class OrderService
         return DB::transaction(function () use ($orderId, $paymentPayload) {
             $order = Order::findOrFail($orderId);
 
-            $order->update([
+            $updateFields = [
                 'status' => 'PAID',
-            ]);
+            ];
+
+            if (array_key_exists('discount_amount', $paymentPayload)) {
+                $discountAmount = max(0, (float) $paymentPayload['discount_amount']);
+                $taxAmount = array_key_exists('tax_amount', $paymentPayload)
+                    ? max(0, (float) $paymentPayload['tax_amount'])
+                    : (float) $order->tax_amount;
+                $updateFields['discount_amount'] = $discountAmount;
+                $updateFields['tax_amount'] = $taxAmount;
+                $updateFields['final_amount'] = max(0, (float) $order->total_amount - $discountAmount + $taxAmount);
+            }
+
+            $order->update($updateFields);
 
             // Simpan pembayaran
             if (! empty($paymentPayload['payments']) && is_array($paymentPayload['payments'])) {

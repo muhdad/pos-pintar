@@ -328,4 +328,93 @@ class RevisionFeaturesTest extends TestCase
 
         $this->assertDatabaseMissing('employees', ['id' => $emp->id]);
     }
+
+    public function test_pos_discount_rupiah_and_percentage_sync_and_receipt_render(): void
+    {
+        $cat = \App\Models\Category::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Soto',
+        ]);
+        $product = \App\Models\Product::create([
+            'tenant_id' => $this->tenant->id,
+            'category_id' => $cat->id,
+            'name' => 'Soto Ayam Spesial',
+            'selling_price' => 20000,
+            'cogs' => 0,
+            'is_active' => true,
+        ]);
+
+        // 1. Cek UI kasir punya pemilih diskon Rp dan % serta baris Diskon di struk
+        $posPage = $this->actingAs($this->cashier)->get(route('pos.index'));
+        $posPage->assertStatus(200);
+        $posPage->assertSee("setDiscountType('NOMINAL')", false);
+        $posPage->assertSee("setDiscountType('PERCENT')", false);
+        $posPage->assertSee('completedOrder?.discount_amount', false);
+
+        // 2. Sync transaksi dengan diskon (misal 10% dari Rp 40.000 = Rp 4.000 -> total Rp 36.000)
+        $orderId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/sync', [
+                'orders' => [[
+                    'id' => $orderId,
+                    'tenant_id' => $this->tenant->id,
+                    'outlet_id' => $this->outlet->id,
+                    'order_number' => 'POS-DISC-001',
+                    'discount_amount' => 4000,
+                    'tax_amount' => 0,
+                    'items' => [[
+                        'product_id' => $product->id,
+                        'quantity' => 2,
+                        'unit_price' => 20000,
+                    ]],
+                    'payment' => [
+                        'method' => 'CASH',
+                        'amount' => 36000,
+                    ],
+                ]],
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true, 'synced_count' => 1]);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'total_amount' => 40000,
+            'discount_amount' => 4000,
+            'final_amount' => 36000,
+        ]);
+
+        // 3. Hold & Settle Open Bill dengan pembaruan diskon Rp 5.000
+        $holdId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/hold-order', [
+                'id' => $holdId,
+                'tenant_id' => $this->tenant->id,
+                'outlet_id' => $this->outlet->id,
+                'discount_amount' => 0,
+                'items' => [[
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                    'unit_price' => 20000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/pos/open-bills/{$holdId}/settle", [
+                'discount_amount' => 5000,
+                'payment' => [
+                    'method' => 'CASH',
+                    'amount' => 15000,
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $holdId,
+            'status' => 'PAID',
+            'total_amount' => 20000,
+            'discount_amount' => 5000,
+            'final_amount' => 15000,
+        ]);
+    }
 }

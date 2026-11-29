@@ -433,7 +433,10 @@ export class ThermalPrinter {
         const finalAmount = Number(order.final_amount || 0);
         const paymentMethod = order.payment?.method || (order.payments && order.payments[0]?.payment_method) || (order.payments && order.payments[0]?.method) || 'CASH';
 
-        let discountRow = discountAmount > 0 ? `<div style="display:flex; justify-content:space-between; gap:6px;"><span>Diskon:</span><span>-${discountAmount.toLocaleString('id-ID')}</span></div>` : '';
+        const discountLabel = (order.discount_type === 'PERCENT' && Number(order.discount_value || 0) > 0)
+            ? `Diskon (${order.discount_value}%):`
+            : 'Diskon:';
+        let discountRow = discountAmount > 0 ? `<div style="display:flex; justify-content:space-between; gap:6px;"><span>${discountLabel}</span><span>-${discountAmount.toLocaleString('id-ID')}</span></div>` : '';
         let taxRow = taxAmount > 0 ? `<div style="display:flex; justify-content:space-between; gap:6px;"><span>Pajak:</span><span>${taxAmount.toLocaleString('id-ID')}</span></div>` : '';
 
         let cashRow = '';
@@ -681,7 +684,10 @@ export class ThermalPrinter {
 
         buffer.push(...encoder.encode(formatRow('Subtotal', Number(order.total_amount || 0).toLocaleString('id-ID'))));
         if (Number(order.discount_amount || 0) > 0) {
-            buffer.push(...encoder.encode(formatRow('Diskon', '-' + Number(order.discount_amount).toLocaleString('id-ID'))));
+            const discLabel = (order.discount_type === 'PERCENT' && Number(order.discount_value || 0) > 0)
+                ? `Diskon (${order.discount_value}%)`
+                : 'Diskon';
+            buffer.push(...encoder.encode(formatRow(discLabel, '-' + Number(order.discount_amount).toLocaleString('id-ID'))));
         }
         if (Number(order.tax_amount || 0) > 0) {
             buffer.push(...encoder.encode(formatRow('Pajak', Number(order.tax_amount).toLocaleString('id-ID'))));

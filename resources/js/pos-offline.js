@@ -82,7 +82,8 @@ export function posTerminal() {
 
         // State Transaksi & Keranjang
         cart: [],
-        discount: 0,
+        discountType: 'NOMINAL', // 'NOMINAL' (Rp) | 'PERCENT' (%)
+        discountInput: 0,
         taxPercent: 0, // Tanpa Pajak (0%)
         orderType: 'DINE_IN', // DINE_IN, TAKE_AWAY, GOFOOD, GRABFOOD, SHOPEEFOOD
         selectedTableId: '',
@@ -388,9 +389,70 @@ export function posTerminal() {
             });
         },
 
-        // Perhitungan subtotal dan grand total (Tanpa Pajak)
+        // Perhitungan subtotal, diskon (Rp / %), dan grand total (Tanpa Pajak)
         get subtotal() {
             return this.cart.reduce((sum, item) => sum + item.subtotal, 0);
+        },
+
+        get discount() {
+            const sub = this.subtotal;
+            const val = Number(this.discountInput) || 0;
+            if (sub <= 0 || val <= 0) return 0;
+
+            if (this.discountType === 'PERCENT') {
+                const pct = Math.min(100, Math.max(0, val));
+                return Math.min(sub, Math.round((sub * pct) / 100));
+            }
+            return Math.min(sub, Math.round(val));
+        },
+
+        setDiscountType(type) {
+            const nextType = type === 'PERCENT' ? 'PERCENT' : 'NOMINAL';
+            if (this.discountType === nextType) return;
+            this.discountType = nextType;
+            this.discountInput = 0;
+            if (this.paymentModalOpen && this.selectedPaymentMethod === 'CASH') {
+                this.cashGiven = this.finalTotal;
+            }
+            this.broadcastCart();
+        },
+
+        setDiscountInput(val) {
+            if (this.discountType === 'PERCENT') {
+                const raw = parseFloat(String(val).replace(',', '.'));
+                this.discountInput = isNaN(raw) ? 0 : Math.min(100, Math.max(0, raw));
+            } else {
+                const parsed = parseThousand(val);
+                this.discountInput = Math.max(0, parsed);
+            }
+            if (this.paymentModalOpen && this.selectedPaymentMethod === 'CASH') {
+                this.cashGiven = this.finalTotal;
+            }
+            this.broadcastCart();
+        },
+
+        get formattedDiscountInput() {
+            if (this.discountType === 'PERCENT') {
+                return this.discountInput > 0 ? String(this.discountInput) : '';
+            }
+            return formatThousand(this.discountInput);
+        },
+
+        applyQuickDiscountPercent(pct) {
+            this.discountType = 'PERCENT';
+            this.discountInput = pct;
+            if (this.paymentModalOpen && this.selectedPaymentMethod === 'CASH') {
+                this.cashGiven = this.finalTotal;
+            }
+            this.broadcastCart();
+        },
+
+        clearDiscount() {
+            this.discountInput = 0;
+            if (this.paymentModalOpen && this.selectedPaymentMethod === 'CASH') {
+                this.cashGiven = this.finalTotal;
+            }
+            this.broadcastCart();
         },
 
         get taxAmount() {
@@ -612,6 +674,8 @@ export function posTerminal() {
 
                     // Reset keranjang untuk melayani antrean berikutnya
                     this.cart = [];
+                    this.discountType = 'NOMINAL';
+                    this.discountInput = 0;
                     this.currentOpenBillId = null;
                     this.customerName = '';
                     this.selectedTableId = '';
@@ -647,7 +711,8 @@ export function posTerminal() {
                 this.selectedTableId = bill.table_id || '';
                 this.selectedTableName = bill.table?.name || '';
                 this.customerName = bill.customer_name || '';
-                this.discount = parseFloat(bill.discount_amount || 0);
+                this.discountType = 'NOMINAL';
+                this.discountInput = parseFloat(bill.discount_amount || 0);
 
                 // Tentukan tipe order
                 if (bill.customer_name?.includes('GOFOOD')) this.orderType = 'GOFOOD';
@@ -738,6 +803,8 @@ export function posTerminal() {
                         status: 'PAID',
                         total_amount: this.subtotal,
                         discount_amount: this.discount,
+                        discount_type: this.discountType,
+                        discount_value: Number(this.discountInput) || 0,
                         tax_amount: this.taxAmount,
                         final_amount: this.finalTotal,
                         customer_name: labelPelanggan + ' [' + this.orderType + ']',
@@ -779,6 +846,8 @@ export function posTerminal() {
                                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
                             },
                             body: JSON.stringify({
+                                discount_amount: this.discount,
+                                tax_amount: this.taxAmount,
                                 payment: paymentPayload,
                                 payments: paymentsPayload
                             })
@@ -841,7 +910,8 @@ export function posTerminal() {
 
                     // Reset state transaksi
                     this.cart = [];
-                    this.discount = 0;
+                    this.discountType = 'NOMINAL';
+                    this.discountInput = 0;
                     this.cashGiven = 0;
                     this.multiCashAmount = 0;
                     this.multiNonCashAmount = 0;

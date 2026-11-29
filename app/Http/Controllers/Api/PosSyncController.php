@@ -35,9 +35,20 @@ class PosSyncController extends Controller
             'orders.*.id' => 'required|string',
             'orders.*.tenant_id' => 'required|string',
             'orders.*.outlet_id' => 'required|string',
+            'orders.*.shift_id' => 'nullable|string',
+            'orders.*.user_id' => 'nullable',
+            'orders.*.table_id' => 'nullable|string',
+            'orders.*.order_number' => 'nullable|string',
+            'orders.*.status' => 'nullable|string',
+            'orders.*.discount_amount' => 'nullable|numeric|min:0',
+            'orders.*.tax_amount' => 'nullable|numeric|min:0',
+            'orders.*.customer_name' => 'nullable|string|max:150',
+            'orders.*.customer_phone' => 'nullable|string|max:30',
             'orders.*.items' => 'required|array',
             'orders.*.items.*.product_id' => 'required|string',
             'orders.*.items.*.quantity' => 'required|numeric|min:1',
+            'orders.*.items.*.unit_price' => 'nullable|numeric|min:0',
+            'orders.*.items.*.notes' => 'nullable|string|max:255',
             'orders.*.payment' => 'nullable|array',
             'orders.*.payments' => 'nullable|array',
         ]);
@@ -143,6 +154,8 @@ class PosSyncController extends Controller
     public function settleOpenBill(Request $request, string $orderId): JsonResponse
     {
         $validated = $request->validate([
+            'discount_amount' => 'nullable|numeric|min:0',
+            'tax_amount' => 'nullable|numeric|min:0',
             'payment' => 'nullable|array',
             'payments' => 'nullable|array',
         ]);

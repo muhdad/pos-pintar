@@ -461,6 +461,10 @@
                 <span class="font-semibold text-black">Subtotal:</span>
                 <span class="font-bold text-black" x-text="Number(selectedOrder?.total_amount || 0).toLocaleString('id-ID')"></span>
             </div>
+            <div class="flex justify-between" x-show="Number(selectedOrder?.discount_amount || 0) > 0">
+                <span class="font-semibold text-black">Diskon:</span>
+                <span class="font-bold text-black" x-text="'-' + Number(selectedOrder?.discount_amount || 0).toLocaleString('id-ID')"></span>
+            </div>
             <div class="flex justify-between font-bold text-xs pt-1 border-t border-dotted border-black">
                 <span class="text-black">TOTAL:</span>
                 <span class="text-black">Rp<span x-text="Number(selectedOrder?.final_amount || 0).toLocaleString('id-ID')"></span></span>
