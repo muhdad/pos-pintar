@@ -445,11 +445,18 @@
 
                 <!-- Filter Form -->
                 <form method="GET" action="{{ route('backoffice.cashflow.index') }}" class="flex flex-wrap items-center gap-2 text-xs">
+                    <input type="month"
+                           name="filter_month"
+                           value="{{ ($selectedMonth ?? date('Y-m')) === 'all' ? '' : ($selectedMonth ?? date('Y-m')) }}"
+                           onchange="this.form.submit()"
+                           class="bg-stone-50 border border-stone-200 rounded-xl py-1.5 px-2.5 text-xs font-mono font-semibold focus:ring-1 focus:ring-emerald-500"
+                           title="Filter periode bulan (mulai tanggal 1)">
+
                     <input type="text" 
                            name="search" 
                            value="{{ request('search') }}" 
                            placeholder="Cari keterangan / no ref..." 
-                           class="bg-stone-50 border border-stone-200 rounded-xl py-1.5 px-3 text-xs w-48 focus:ring-1 focus:ring-emerald-500">
+                           class="bg-stone-50 border border-stone-200 rounded-xl py-1.5 px-3 text-xs w-44 focus:ring-1 focus:ring-emerald-500">
 
                     <select name="type" onchange="this.form.submit()" class="bg-stone-50 border border-stone-200 rounded-xl py-1.5 px-2.5 text-xs font-medium focus:ring-1 focus:ring-emerald-500">
                         <option value="">Semua Tipe</option>

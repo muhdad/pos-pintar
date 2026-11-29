@@ -30,6 +30,7 @@ class CashflowController extends Controller
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
         $selectedDate = $request->input('date', Carbon::today()->toDateString());
+        $selectedMonth = $request->input('filter_month', Carbon::now()->format('Y-m'));
         $metrics = $this->cashflowService->getTurnoverMetrics($outlet->id, $selectedDate);
 
         $filters = [
@@ -39,17 +40,26 @@ class CashflowController extends Controller
             'search' => $request->input('search'),
         ];
 
+        if (empty($filters['date']) && $selectedMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
+            $mStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->toDateString();
+            $mEnd = Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->toDateString();
+            $filters['start_date'] = $mStart;
+            $filters['end_date'] = $mEnd;
+        }
+
         $mutations = $this->cashflowService->getMutationList($outlet->id, $filters);
 
-        // Ringkasan Total Inflow, Outflow & Saldo Bersih untuk Buku Kas / Mutasi Terdaftar
+        // Ringkasan Total Inflow, Outflow & Saldo Bersih sesuai Periode Tanggal 1 Bulan Terpilih (atau filter tanggal)
         $ledgerSummary = [
             'total_inflow' => (float) Cashflow::where('outlet_id', $outlet->id)
                 ->where('type', 'INFLOW')
                 ->when(! empty($filters['date']), fn ($q) => $q->whereDate('transaction_date', $filters['date']))
+                ->when(! empty($filters['start_date']) && ! empty($filters['end_date']), fn ($q) => $q->whereBetween('transaction_date', [$filters['start_date'], $filters['end_date']]))
                 ->sum('amount'),
             'total_outflow' => (float) Cashflow::where('outlet_id', $outlet->id)
                 ->where('type', 'OUTFLOW')
                 ->when(! empty($filters['date']), fn ($q) => $q->whereDate('transaction_date', $filters['date']))
+                ->when(! empty($filters['start_date']) && ! empty($filters['end_date']), fn ($q) => $q->whereBetween('transaction_date', [$filters['start_date'], $filters['end_date']]))
                 ->sum('amount'),
         ];
         $ledgerSummary['net_balance'] = $ledgerSummary['total_inflow'] - $ledgerSummary['total_outflow'];
@@ -60,6 +70,7 @@ class CashflowController extends Controller
             'metrics',
             'mutations',
             'selectedDate',
+            'selectedMonth',
             'filters',
             'ledgerSummary'
         ));

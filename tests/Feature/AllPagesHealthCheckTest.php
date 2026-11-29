@@ -76,10 +76,11 @@ class AllPagesHealthCheckTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_products_page_redirects_to_restock_when_disabled()
+    public function test_products_page_loads_successfully()
     {
         $response = $this->actingAs($this->adminUser)->get('/backoffice/products');
-        $response->assertRedirect(route('backoffice.restock'));
+        $response->assertStatus(200);
+        $response->assertSee('Manajemen Menu Kasir');
     }
 
     public function test_inventory_page_redirects_to_restock_when_disabled()

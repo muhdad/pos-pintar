@@ -25,9 +25,20 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                <!-- Filter Periode Bulan (Mulai Tanggal 1) -->
+                <form method="GET" action="{{ route('dashboard') }}" class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase">Buku:</span>
+                    <input type="month"
+                           name="month"
+                           value="{{ $selectedMonth ?? date('Y-m') }}"
+                           onchange="this.form.submit()"
+                           class="border-0 p-0 text-xs font-mono font-bold text-slate-800 focus:ring-0 bg-transparent"
+                           title="Pilih periode bulan (dimulai per tanggal 1)">
+                </form>
+
                 <!-- Export Excel Split Bill & Omset (Khusus Owner / Superadmin / Finance) -->
                 @if(auth()->user()?->canViewOwnerSplit())
-                <a href="{{ route('backoffice.dashboard.export-excel') }}" 
+                <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}" 
                    class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
                    title="Unduh Laporan Rekap Omset & Split Bill Excel (.xls)">
                     <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

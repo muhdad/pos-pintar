@@ -108,6 +108,7 @@ Route::middleware(['auth', 'verified', 'role:SUPERADMIN,OWNER,MANAGER,FINANCE'])
             // Pengaturan Outlet & QRIS Toko (Hanya Superadmin & Owner)
             Route::get('/settings', [BackofficeController::class, 'settings'])->name('settings.index');
             Route::post('/settings', [BackofficeController::class, 'updateSettings'])->name('settings.update');
+            Route::post('/settings/reset-transactions', [BackofficeController::class, 'resetMonthlyTransactions'])->name('settings.reset-transactions');
         });
     });
 });

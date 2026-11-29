@@ -214,4 +214,83 @@ class RevisionFeaturesTest extends TestCase
             ])
             ->assertStatus(403);
     }
+
+    public function test_simple_menu_management_and_monthly_rollover_on_the_first(): void
+    {
+        // 1. Kelola Menu Kasir (simpel tanpa detail BOM/Resep) bisa diakses Owner & Manager, disembunyikan dari Finance
+        $cat = \App\Models\Category::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Soto Spesial',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->get(route('backoffice.products'))
+            ->assertStatus(200)
+            ->assertSee('Manajemen Menu Kasir')
+            ->assertDontSee('Komposisi Resep (BOM)');
+
+        $this->actingAs($this->owner)
+            ->post(route('backoffice.products.store'), [
+                'name' => 'Soto Ayam Kampung',
+                'category_id' => $cat->id,
+                'selling_price' => 18000,
+                'is_active' => 1,
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('products', [
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Soto Ayam Kampung',
+            'selling_price' => 18000,
+        ]);
+
+        // 2. Isolasi periode per tanggal 1: transaksi bulan lalu tidak masuk hitungan bulan berjalan
+        $lastMonth = Carbon::now()->subMonthNoOverflow();
+        $oldOrder = Order::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'POS-OLD-MONTH',
+            'status' => 'PAID',
+            'total_amount' => 500000,
+            'final_amount' => 500000,
+        ]);
+        $oldOrder->created_at = $lastMonth->copy()->startOfMonth()->addDays(2);
+        $oldOrder->save();
+
+        Order::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'POS-NEW-MONTH',
+            'status' => 'PAID',
+            'total_amount' => 25000,
+            'final_amount' => 25000,
+        ]);
+
+        $ordersPage = $this->actingAs($this->owner)->get(route('backoffice.orders'));
+        $ordersPage->assertStatus(200);
+        $ordersPage->assertSee('POS-NEW-MONTH');
+        $ordersPage->assertDontSee('POS-OLD-MONTH');
+
+        // 3. Command app:monthly-rollover & tombol Reset Database Transaksi Baru (Menu & Karyawan tetap utuh)
+        Employee::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'name' => 'Siti Kasir',
+            'position' => 'Kasir',
+            'daily_rate' => 75000,
+            'is_active' => true,
+        ]);
+
+        $this->artisan('app:monthly-rollover')->assertExitCode(0);
+
+        $this->actingAs($this->owner)
+            ->post(route('backoffice.settings.reset-transactions'))
+            ->assertRedirect(route('dashboard'));
+
+        $this->assertEquals(0, Order::where('tenant_id', $this->tenant->id)->count());
+        $this->assertDatabaseHas('products', ['name' => 'Soto Ayam Kampung']);
+        $this->assertDatabaseHas('employees', ['name' => 'Siti Kasir']);
+    }
 }

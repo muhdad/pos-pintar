@@ -333,6 +333,30 @@
                 </div>
             </div>
         </form>
+
+        <!-- Card 4: Tutup Buku & Database Baru Per Tanggal 1 (Owner / Superadmin) -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+                    <h2 class="font-bold text-sm text-slate-800">Siklus Buku Bulanan & Reset Database Tanggal 1</h2>
+                </div>
+                <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
+                    Secara otomatis setiap <strong>tanggal 1 awal bulan</strong>, Dashboard, Riwayat Transaksi, Restock, Arus Kas, dan Gaji Karyawan membuka lembaran baru (dimulai dari Rp 0). Jika Anda ingin mengosongkan permanen seluruh transaksi lama untuk memulai database transaksi baru yang bersih (tanpa menghapus Menu Kasir, Karyawan, Akun, & QRIS), gunakan tombol di samping.
+                </p>
+            </div>
+
+            <form method="POST"
+                  action="{{ route('backoffice.settings.reset-transactions') }}"
+                  onsubmit="return confirm('PERHATIAN: Seluruh riwayat order, mutasi kas, catatan restock, dan rekap gaji lama akan dihapus permanen untuk membuka database transaksi baru.\n\nMenu kasir, daftar karyawan, akun login, dan QRIS toko TIDAK akan terhapus.\n\nLanjutkan?')"
+                  class="shrink-0">
+                @csrf
+                <button type="submit"
+                        class="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-xs transition shadow-xs">
+                    🔄 Buka Database Transaksi Baru
+                </button>
+            </form>
+        </div>
     </div>
 
     <!-- Script Logika Interactive Simulator -->

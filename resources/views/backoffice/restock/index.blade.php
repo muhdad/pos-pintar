@@ -275,7 +275,7 @@
                         <form method="GET" action="{{ route('backoffice.restock') }}" class="flex flex-wrap items-center gap-1.5">
                             <input type="month"
                                    name="month"
-                                   value="{{ request('month', date('Y-m')) }}"
+                                   value="{{ ($selectedMonth ?? date('Y-m')) === 'all' ? '' : ($selectedMonth ?? date('Y-m')) }}"
                                    onchange="this.form.submit()"
                                    class="text-xs rounded-xl border-slate-200 bg-white py-1.5 px-2.5 font-mono text-slate-700">
                             <input type="text"

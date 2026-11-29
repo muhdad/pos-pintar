@@ -66,7 +66,16 @@ class BackofficeController extends Controller
             $latestAiReport = $this->consultantService->generateDailyReport($tenant->id, null, $todayStr);
         }
 
+        $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
+        if (! preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
+            $selectedMonth = Carbon::now()->format('Y-m');
+        }
+        $periodStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
+        $periodEnd = (clone $periodStart)->endOfMonth();
+        $isCurrentMonth = ($selectedMonth === Carbon::now()->format('Y-m'));
+
         $recentOrders = Order::where('tenant_id', $tenant->id)
+            ->whereBetween('created_at', [$periodStart->copy()->startOfDay(), $periodEnd->copy()->endOfDay()])
             ->with(['items.product', 'user', 'payments'])
             ->latest()
             ->limit(10)
@@ -116,20 +125,20 @@ class BackofficeController extends Controller
         $diffYesterday = $todayRevenue - $yesterdayRevenue;
         $pctYesterday = $yesterdayRevenue > 0 ? round(($diffYesterday / $yesterdayRevenue) * 100, 1) : ($todayRevenue > 0 ? 100.0 : 0.0);
 
-        // Omset 1 Bulan Ini (Month to Date / Bulan Berjalan)
-        $startOfMonth = Carbon::now()->startOfMonth();
-        $endOfMonth = Carbon::now()->endOfDay();
+        // Omset Bulan Terpilih (Mulai Tanggal 1 s/d Akhir Bulan)
+        $startOfMonth = $periodStart->copy()->startOfDay();
+        $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : $periodEnd->copy()->endOfDay();
         $monthOrders = Order::where('tenant_id', $tenant->id)
             ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
             ->whereIn('status', ['PAID', 'paid'])
             ->get();
         $monthRevenue = (float) $monthOrders->sum('final_amount');
         $monthOrdersCount = $monthOrders->count();
-        $daysInMonthPassed = max(1, (int) Carbon::now()->day);
+        $daysInMonthPassed = $isCurrentMonth ? max(1, (int) Carbon::now()->day) : $periodStart->daysInMonth;
         $avgDailyRevenue = round($monthRevenue / $daysInMonthPassed);
 
         // Ringkasan Keuangan Bulanan & Gaji Karyawan dari PayrollService (Bebas Double-Count)
-        $currentMonthKey = Carbon::now()->format('Y-m');
+        $currentMonthKey = $selectedMonth;
         $monthlyPayrollSummary = $this->payrollService->getMonthlyFinancialSummary($tenant->id, $outlet->id, $currentMonthKey);
 
         $monthRestockExpense = $monthlyPayrollSummary['restock_expense'];
@@ -182,8 +191,9 @@ class BackofficeController extends Controller
             'gross_share_investor' => round($monthRevenue * 0.5),
         ];
 
-        // 5 Pengeluaran Restock Terakhir untuk Widget Dashboard
+        // 5 Pengeluaran Restock Terakhir pada periode bulan terpilih
         $recentRestocks = Cashflow::where('outlet_id', $outlet->id)
+            ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->with('user')
@@ -195,6 +205,9 @@ class BackofficeController extends Controller
         return view('dashboard', compact(
             'tenant',
             'outlet',
+            'selectedMonth',
+            'periodStart',
+            'periodEnd',
             'metrics',
             'latestAiReport',
             'recentOrders',
@@ -231,12 +244,17 @@ class BackofficeController extends Controller
         $tenant = $request->user()?->tenant ?? Tenant::first();
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
-        $startOfMonth = Carbon::now()->startOfMonth();
-        $endOfMonth = Carbon::now()->endOfDay();
+        $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
+        if (! preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
+            $selectedMonth = Carbon::now()->format('Y-m');
+        }
+        $startOfMonth = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
+        $isCurrentMonth = ($selectedMonth === Carbon::now()->format('Y-m'));
+        $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : (clone $startOfMonth)->endOfMonth()->endOfDay();
         $todayStr = Carbon::today()->toDateString();
         $yesterdayStr = Carbon::yesterday()->toDateString();
 
-        // Ambil seluruh order berstatus PAID di bulan berjalan
+        // Ambil seluruh order berstatus PAID di bulan terpilih
         $ordersMonth = Order::where('tenant_id', $tenant->id)
             ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
             ->whereIn('status', ['PAID', 'paid'])
@@ -254,11 +272,11 @@ class BackofficeController extends Controller
         $yesterdayOrders = $ordersMonth->filter(fn ($o) => $o->created_at->format('Y-m-d') === $yesterdayStr);
         $yesterdayRevenue = (float) $yesterdayOrders->sum('final_amount');
 
-        // Total Restock Bahan, Operasional, & Gaji Karyawan Bulan Ini
+        // Total Restock Bahan, Operasional, & Gaji Karyawan Bulan Terpilih
         $monthlySummary = $this->payrollService->getMonthlyFinancialSummary(
             $tenant->id,
             $outlet->id,
-            Carbon::now()->format('Y-m')
+            $selectedMonth
         );
         $totalRestockMonth = $monthlySummary['restock_expense'];
         $totalOperationalMonth = $monthlySummary['operational_expense'];
@@ -405,12 +423,19 @@ class BackofficeController extends Controller
     }
 
     /**
-     * Manajemen Katalog Produk & Resep (BOM) — Sementara dinonaktifkan sesuai arahan pemilik.
+     * Manajemen Menu Kasir (Simpel: Nama Menu, Kategori, Harga Jual, Status Aktif).
+     * Detail Resep (BOM) & HPP disembunyikan agar kasir & admin lebih fokus.
      */
-    public function products(Request $request): RedirectResponse
+    public function products(Request $request): View
     {
-        return redirect()->route('backoffice.restock')
-            ->with('status', 'Fitur detail Menu & Resep (BOM) sementara dinonaktifkan untuk penyederhanaan. Silakan catat belanja di menu Restock & Bukti Pengeluaran.');
+        $tenant = $request->user()?->tenant ?? Tenant::first();
+        $categories = Category::where('tenant_id', $tenant->id)->orderBy('name')->get();
+        $products = Product::where('tenant_id', $tenant->id)
+            ->with('category')
+            ->latest()
+            ->get();
+
+        return view('backoffice.products', compact('tenant', 'categories', 'products'));
     }
 
     /**
@@ -547,26 +572,28 @@ class BackofficeController extends Controller
                 'is_active' => $request->boolean('is_active', true),
             ]);
 
-            // Sync Resep
-            $product->recipes()->delete();
+            // Sync Resep hanya jika field recipes dikirim dari form
+            if ($request->has('recipes')) {
+                $product->recipes()->delete();
 
-            if (! empty($validated['recipes'])) {
-                $totalCalculatedCogs = 0;
-                foreach ($validated['recipes'] as $item) {
-                    Recipe::create([
-                        'product_id' => $product->id,
-                        'raw_material_id' => $item['raw_material_id'],
-                        'quantity' => $item['quantity'],
-                    ]);
+                if (! empty($validated['recipes'])) {
+                    $totalCalculatedCogs = 0;
+                    foreach ($validated['recipes'] as $item) {
+                        Recipe::create([
+                            'product_id' => $product->id,
+                            'raw_material_id' => $item['raw_material_id'],
+                            'quantity' => $item['quantity'],
+                        ]);
 
-                    $rawMat = RawMaterial::find($item['raw_material_id']);
-                    if ($rawMat) {
-                        $totalCalculatedCogs += ($rawMat->average_cost * $item['quantity']);
+                        $rawMat = RawMaterial::find($item['raw_material_id']);
+                        if ($rawMat) {
+                            $totalCalculatedCogs += ($rawMat->average_cost * $item['quantity']);
+                        }
                     }
-                }
 
-                if (empty($validated['cogs']) && $totalCalculatedCogs > 0) {
-                    $product->update(['cogs' => $totalCalculatedCogs]);
+                    if (empty($validated['cogs']) && $totalCalculatedCogs > 0) {
+                        $product->update(['cogs' => $totalCalculatedCogs]);
+                    }
                 }
             }
         });
@@ -768,28 +795,53 @@ class BackofficeController extends Controller
     }
 
     /**
-     * Riwayat Transaksi & Struk Kasir.
+     * Riwayat Transaksi & Struk Kasir (Default: Periode Tanggal 1 Bulan Berjalan).
      */
     public function orders(Request $request): View
     {
         $tenant = $request->user()?->tenant ?? Tenant::first();
-        $orders = Order::where('tenant_id', $tenant->id)
-            ->with(['items.product', 'user', 'payments'])
-            ->latest()
-            ->paginate(15);
+        $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
 
-        return view('backoffice.orders', compact('tenant', 'orders'));
+        $query = Order::where('tenant_id', $tenant->id)
+            ->with(['items.product', 'user', 'payments']);
+
+        if ($selectedMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
+            $mStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->startOfDay();
+            $mEnd = Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->endOfDay();
+            $query->whereBetween('created_at', [$mStart, $mEnd]);
+        }
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('order_number', 'like', "%{$search}%")
+                    ->orWhere('customer_name', 'like', "%{$search}%");
+            });
+        }
+
+        $orders = $query->latest()->paginate(15)->withQueryString();
+
+        return view('backoffice.orders', compact('tenant', 'orders', 'selectedMonth'));
     }
 
     /**
-     * Halaman Fitur Restock & Bukti Pengeluaran (Simpel: Nominal Belanja + Foto Nota/Bukti).
+     * Halaman Fitur Restock & Bukti Pengeluaran (Default: Periode Tanggal 1 Bulan Berjalan).
      */
     public function restock(Request $request): View
     {
         $tenant = $request->user()?->tenant ?? Tenant::first();
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
-        $startOfMonth = Carbon::now()->startOfMonth()->toDateString();
+        $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
+        if ($selectedMonth !== 'all' && ! preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
+            $selectedMonth = Carbon::now()->format('Y-m');
+        }
+
+        $periodStart = $selectedMonth !== 'all'
+            ? Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->toDateString()
+            : Carbon::now()->startOfMonth()->toDateString();
+        $periodEnd = $selectedMonth !== 'all'
+            ? Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->toDateString()
+            : Carbon::now()->endOfMonth()->toDateString();
         $todayStr = Carbon::today()->toDateString();
 
         $query = Cashflow::where('outlet_id', $outlet->id)
@@ -799,12 +851,8 @@ class BackofficeController extends Controller
 
         if ($filterDate = $request->input('date')) {
             $query->whereDate('transaction_date', $filterDate);
-        } elseif ($filterMonth = $request->input('month')) {
-            if (preg_match('/^\d{4}-\d{2}$/', (string) $filterMonth)) {
-                $mStart = Carbon::createFromFormat('Y-m', $filterMonth)->startOfMonth()->toDateString();
-                $mEnd = Carbon::createFromFormat('Y-m', $filterMonth)->endOfMonth()->toDateString();
-                $query->whereBetween('transaction_date', [$mStart, $mEnd]);
-            }
+        } elseif ($selectedMonth !== 'all') {
+            $query->whereBetween('transaction_date', [$periodStart, $periodEnd]);
         }
 
         if ($search = $request->input('search')) {
@@ -820,7 +868,7 @@ class BackofficeController extends Controller
             ->withQueryString();
 
         $totalMonthRestock = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
+            ->whereBetween('transaction_date', [$periodStart, $periodEnd])
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
@@ -832,13 +880,13 @@ class BackofficeController extends Controller
             ->sum('amount');
 
         $monthRestockCount = Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
+            ->whereBetween('transaction_date', [$periodStart, $periodEnd])
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->count();
 
         $proofCount = Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
+            ->whereBetween('transaction_date', [$periodStart, $periodEnd])
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->whereNotNull('receipt_image_path')
@@ -847,6 +895,7 @@ class BackofficeController extends Controller
         return view('backoffice.restock.index', compact(
             'tenant',
             'outlet',
+            'selectedMonth',
             'restocks',
             'totalMonthRestock',
             'totalTodayRestock',
@@ -1524,6 +1573,37 @@ class BackofficeController extends Controller
         $outlet->update($updateData);
 
         return back()->with('status', 'Pengaturan outlet dan QRIS toko berhasil disimpan!');
+    }
+
+    /**
+     * Kosongkan Data Transaksi Lama (Buka Database Transaksi Baru Mulai Tanggal 1).
+     * Tetap mempertahankan Menu Kasir, Kategori, Karyawan, Akun Staf, dan Pengaturan Outlet/QRIS.
+     */
+    public function resetMonthlyTransactions(Request $request): RedirectResponse
+    {
+        $tenant = $request->user()?->tenant ?? Tenant::first();
+        $outlet = $tenant?->outlets()->first() ?? Outlet::first();
+
+        DB::transaction(function () use ($tenant, $outlet) {
+            $orderIds = Order::where('tenant_id', $tenant->id)->pluck('id');
+            if ($orderIds->isNotEmpty()) {
+                DB::table('order_items')->whereIn('order_id', $orderIds)->delete();
+                DB::table('payments')->whereIn('order_id', $orderIds)->delete();
+                Order::whereIn('id', $orderIds)->delete();
+            }
+
+            Cashflow::where('outlet_id', $outlet->id)->delete();
+            DB::table('shifts')->where('outlet_id', $outlet->id)->delete();
+
+            if ($this->payrollService->ensureTablesExist()) {
+                DB::table('employee_attendances')->where('outlet_id', $outlet->id)->delete();
+                DB::table('employee_payrolls')->where('outlet_id', $outlet->id)->delete();
+                $this->payrollService->ensureMonthlyPayrolls($tenant->id, $outlet->id, Carbon::now()->format('Y-m'));
+            }
+        });
+
+        return redirect()->route('dashboard')
+            ->with('status', 'Database transaksi baru berhasil dibuka! Riwayat order, arus kas, restock, dan rekap gaji lama sudah dikosongkan. Menu kasir, karyawan, dan akun tetap aman.');
     }
 
     /**

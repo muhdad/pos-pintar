@@ -87,9 +87,24 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-stone-200/80">
             <div>
                 <h1 class="text-lg sm:text-xl font-bold text-stone-800 tracking-tight">Riwayat Transaksi & Struk</h1>
-                <p class="text-xs text-stone-500 mt-0.5">Daftar rekonsiliasi seluruh transaksi kasir online dan offline yang telah tersinkronisasi.</p>
+                <p class="text-xs text-stone-500 mt-0.5">Rekap transaksi mulai tanggal 1 bulan terpilih (otomatis buka lembaran baru tiap tanggal 1).</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                <!-- Filter Periode Bulan (Mulai Tanggal 1) -->
+                <form method="GET" action="{{ route('backoffice.orders') }}" class="flex items-center gap-1.5">
+                    <input type="month"
+                           name="month"
+                           value="{{ ($selectedMonth ?? date('Y-m')) === 'all' ? '' : ($selectedMonth ?? date('Y-m')) }}"
+                           onchange="this.form.submit()"
+                           class="px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 text-xs font-mono font-semibold text-stone-700 shadow-xs">
+                    <input type="text"
+                           name="search"
+                           value="{{ request('search') }}"
+                           placeholder="Cari no struk..."
+                           class="px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 text-xs w-32 text-stone-700 shadow-xs">
+                    <button type="submit" class="px-3 py-1.5 rounded-xl bg-stone-800 text-white text-xs font-semibold">Cari</button>
+                </form>
+
                 <!-- Connect Printer Thermal Button for Tablet -->
                 <button type="button" 
                         onclick="window.thermalPrinter && window.thermalPrinter.connectBluetooth()" 
