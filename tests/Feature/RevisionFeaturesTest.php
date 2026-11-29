@@ -293,4 +293,39 @@ class RevisionFeaturesTest extends TestCase
         $this->assertDatabaseHas('products', ['name' => 'Soto Ayam Kampung']);
         $this->assertDatabaseHas('employees', ['name' => 'Siti Kasir']);
     }
+
+    public function test_can_edit_deactivate_and_delete_employee(): void
+    {
+        $emp = Employee::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'name' => 'Karyawan Edit',
+            'position' => 'Pelayan',
+            'daily_rate' => 60000,
+            'is_active' => true,
+        ]);
+
+        // Edit nama, upah harian, dan nonaktifkan (unchecked checkbox)
+        $this->actingAs($this->owner)
+            ->put(route('backoffice.employees.update', $emp->id), [
+                'name' => 'Karyawan Edited',
+                'position' => 'Koki',
+                'phone' => '08123456789',
+                'daily_rate' => 95000,
+            ])
+            ->assertRedirect();
+
+        $emp->refresh();
+        $this->assertEquals('Karyawan Edited', $emp->name);
+        $this->assertEquals('Koki', $emp->position);
+        $this->assertEquals(95000, (float) $emp->daily_rate);
+        $this->assertFalse($emp->is_active);
+
+        // Hapus karyawan
+        $this->actingAs($this->owner)
+            ->delete(route('backoffice.employees.destroy', $emp->id))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('employees', ['id' => $emp->id]);
+    }
 }

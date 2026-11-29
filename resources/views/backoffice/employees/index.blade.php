@@ -6,77 +6,88 @@
         $canViewOwnerSplit = auth()->user()?->canViewOwnerSplit();
     @endphp
 
-    <div class="space-y-6 max-w-7xl mx-auto" x-data="{
-        employeeModalOpen: false,
-        isEditingEmployee: false,
-        employeeFormAction: '{{ route('backoffice.employees.store') }}',
-        empName: '',
-        empPosition: 'Kasir',
-        empPhone: '',
-        empDailyRate: '',
-        empActive: true,
+    <script>
+        function employeesManager() {
+            return {
+                employeeModalOpen: false,
+                isEditingEmployee: false,
+                employeeFormAction: '{{ route('backoffice.employees.store') }}',
+                employeeBaseUrl: '{{ url('/backoffice/employees') }}',
+                empName: '',
+                empPosition: 'Kasir',
+                empPhone: '',
+                empDailyRate: '',
+                empActive: true,
 
-        payrollModalOpen: false,
-        payrollFormAction: '',
-        payrollEmpName: '',
-        payrollDailyRate: 0,
-        payrollDaysWorked: 0,
-        payrollBonus: 0,
-        payrollDeduction: 0,
-        payrollNotes: '',
+                payrollModalOpen: false,
+                payrollFormAction: '',
+                payrollBaseUrl: '{{ url('/backoffice/employees/payrolls') }}',
+                payrollEmpName: '',
+                payrollDailyRate: 0,
+                payrollDaysWorked: 0,
+                payrollBonus: 0,
+                payrollDeduction: 0,
+                payrollNotes: '',
 
-        payModalOpen: false,
-        payFormAction: '',
-        payEmpName: '',
-        payTotalSalary: 0,
-        paySourceAccount: 'CASH_DRAWER',
+                payModalOpen: false,
+                payFormAction: '',
+                payEmpName: '',
+                payTotalSalary: 0,
+                paySourceAccount: 'CASH_DRAWER',
 
-        openCreateEmployee() {
-            this.isEditingEmployee = false;
-            this.employeeFormAction = '{{ route('backoffice.employees.store') }}';
-            this.empName = '';
-            this.empPosition = 'Kasir';
-            this.empPhone = '';
-            this.empDailyRate = '';
-            this.empActive = true;
-            this.employeeModalOpen = true;
-        },
+                openCreateEmployee() {
+                    this.isEditingEmployee = false;
+                    this.employeeFormAction = '{{ route('backoffice.employees.store') }}';
+                    this.empName = '';
+                    this.empPosition = 'Kasir';
+                    this.empPhone = '';
+                    this.empDailyRate = '';
+                    this.empActive = true;
+                    this.employeeModalOpen = true;
+                },
 
-        openEditEmployee(emp) {
-            this.isEditingEmployee = true;
-            this.employeeFormAction = '/backoffice/employees/' + emp.id;
-            this.empName = emp.name;
-            this.empPosition = emp.position || 'Staf';
-            this.empPhone = emp.phone || '';
-            this.empDailyRate = Number(emp.daily_rate);
-            this.empActive = Boolean(emp.is_active);
-            this.employeeModalOpen = true;
-        },
+                openEditEmployee(emp) {
+                    if (!emp || !emp.id) return;
+                    this.isEditingEmployee = true;
+                    this.employeeFormAction = this.employeeBaseUrl + '/' + emp.id;
+                    this.empName = emp.name || '';
+                    this.empPosition = emp.position || 'Staf';
+                    this.empPhone = emp.phone || '';
+                    this.empDailyRate = Number(emp.daily_rate || 0);
+                    this.empActive = Boolean(emp.is_active);
+                    this.employeeModalOpen = true;
+                },
 
-        openEditPayroll(p) {
-            this.payrollFormAction = '/backoffice/employees/payrolls/' + p.id;
-            this.payrollEmpName = p.employee ? p.employee.name : 'Karyawan';
-            this.payrollDailyRate = Number(p.daily_rate);
-            this.payrollDaysWorked = Number(p.days_worked);
-            this.payrollBonus = Number(p.bonus || 0);
-            this.payrollDeduction = Number(p.deduction || 0);
-            this.payrollNotes = p.notes || '';
-            this.payrollModalOpen = true;
-        },
+                openEditPayroll(p) {
+                    if (!p || !p.id) return;
+                    this.payrollFormAction = this.payrollBaseUrl + '/' + p.id;
+                    this.payrollEmpName = p.employee ? p.employee.name : 'Karyawan';
+                    this.payrollDailyRate = Number(p.daily_rate || 0);
+                    this.payrollDaysWorked = Number(p.days_worked || 0);
+                    this.payrollBonus = Number(p.bonus || 0);
+                    this.payrollDeduction = Number(p.deduction || 0);
+                    this.payrollNotes = p.notes || '';
+                    this.payrollModalOpen = true;
+                },
 
-        openPayModal(p) {
-            this.payFormAction = '/backoffice/employees/payrolls/' + p.id + '/pay';
-            this.payEmpName = p.employee ? p.employee.name : 'Karyawan';
-            this.payTotalSalary = Number(p.total_salary || 0);
-            this.paySourceAccount = 'CASH_DRAWER';
-            this.payModalOpen = true;
-        },
+                openPayModal(p) {
+                    if (!p || !p.id) return;
+                    this.payFormAction = this.payrollBaseUrl + '/' + p.id + '/pay';
+                    this.payEmpName = p.employee ? p.employee.name : 'Karyawan';
+                    this.payTotalSalary = Number(p.total_salary || 0);
+                    this.paySourceAccount = 'CASH_DRAWER';
+                    this.payModalOpen = true;
+                },
 
-        get simulatedPayrollTotal() {
-            const base = (Number(this.payrollDaysWorked) || 0) * (Number(this.payrollDailyRate) || 0);
-            return Math.max(0, base + (Number(this.payrollBonus) || 0) - (Number(this.payrollDeduction) || 0));
+                get simulatedPayrollTotal() {
+                    const base = (Number(this.payrollDaysWorked) || 0) * (Number(this.payrollDailyRate) || 0);
+                    return Math.max(0, base + (Number(this.payrollBonus) || 0) - (Number(this.payrollDeduction) || 0));
+                }
+            };
         }
-    }">
+    </script>
+
+    <div class="space-y-6 max-w-7xl mx-auto" x-data="employeesManager()">
 
         <!-- Flash Notification -->
         @if (session('status'))
@@ -241,12 +252,12 @@
                             $attStatus = $att?->status;
                         @endphp
                         <div class="p-3.5 rounded-xl border {{ $attStatus === 'PRESENT' ? 'bg-emerald-50/70 border-emerald-200' : ($attStatus === 'HALF_DAY' ? 'bg-amber-50/70 border-amber-200' : ($attStatus === 'ABSENT' ? 'bg-rose-50/60 border-rose-200' : 'bg-slate-50/70 border-slate-200')) }} flex flex-col justify-between gap-2.5">
-                            <div class="flex items-center justify-between">
-                                <div>
-                                    <span class="font-bold text-xs text-slate-800 block">{{ $emp->name }}</span>
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="font-bold text-xs text-slate-800 block truncate">{{ $emp->name }}</span>
                                     <span class="text-[11px] text-slate-500">{{ $emp->position }}</span>
                                 </div>
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full {{ $attStatus === 'PRESENT' ? 'bg-emerald-100 text-emerald-800' : ($attStatus === 'HALF_DAY' ? 'bg-amber-100 text-amber-800' : ($attStatus === 'ABSENT' ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600')) }}">
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 {{ $attStatus === 'PRESENT' ? 'bg-emerald-100 text-emerald-800' : ($attStatus === 'HALF_DAY' ? 'bg-amber-100 text-amber-800' : ($attStatus === 'ABSENT' ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600')) }}">
                                     {{ $attStatus === 'PRESENT' ? 'HADIR' : ($attStatus === 'HALF_DAY' ? '1/2 HARI' : ($attStatus === 'ABSENT' ? 'LIBUR/ABSEN' : 'BELUM DIISI')) }}
                                 </span>
                             </div>
@@ -290,8 +301,100 @@
             @endif
         </div>
 
-        <!-- Index Rekap Gaji Bulanan Karyawan -->
-        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <!-- Rekap Gaji Bulanan (Tampilan Kartu Ramah Tablet & HP < md) -->
+        <div class="block md:hidden space-y-3">
+            <div class="flex items-center justify-between px-1">
+                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                    Rekap Gaji ({{ $financialSummary['period_label'] }})
+                </h3>
+                @if ($canViewOwnerSplit)
+                    <span class="text-xs font-bold text-emerald-700 font-mono">
+                        Rp {{ number_format($financialSummary['employee_payroll'], 0, ',', '.') }}
+                    </span>
+                @endif
+            </div>
+
+            @forelse ($payrolls as $p)
+                @php
+                    $daysFormatted = fmod((float) $p->days_worked, 1.0) == 0.0
+                        ? (int) $p->days_worked
+                        : (float) $p->days_worked;
+                @endphp
+                <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 text-xs">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <div class="font-bold text-sm text-slate-800">{{ $p->employee?->name ?? 'Karyawan' }}</div>
+                            <div class="text-[11px] text-slate-500">
+                                {{ $p->employee?->position ?? '-' }}
+                                @if ($canViewOwnerSplit)
+                                    • <span class="font-mono font-semibold">Rp {{ number_format($p->daily_rate, 0, ',', '.') }}/hr</span>
+                                @endif
+                            </div>
+                        </div>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold {{ $p->status === 'PAID' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                            {{ $p->status === 'PAID' ? 'SUDAH DIBAYAR' : 'BELUM DIBAYAR' }}
+                        </span>
+                    </div>
+
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
+                        <div>
+                            <span class="text-[10px] text-slate-500 block">Hari Masuk</span>
+                            <span class="font-mono font-bold text-slate-800">{{ $daysFormatted }} / {{ $financialSummary['days_in_month'] }} hari</span>
+                        </div>
+                        @if ($canViewOwnerSplit)
+                            <div class="text-right">
+                                <span class="text-[10px] text-slate-500 block">Total Gaji</span>
+                                <span class="font-mono font-bold text-sm text-emerald-700">Rp {{ number_format($p->total_salary, 0, ',', '.') }}</span>
+                            </div>
+                        @endif
+                    </div>
+
+                    @if ($canManagePayroll)
+                        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                            @if ($p->status !== 'PAID')
+                                <form method="POST" action="{{ route('backoffice.employees.payrolls.full-month', $p->id) }}">
+                                    @csrf
+                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                                        Full {{ $financialSummary['days_in_month'] }}hr
+                                    </button>
+                                </form>
+                                <button type="button" @click="openEditPayroll({{ Js::from($p) }})"
+                                        class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
+                                    Atur Hari
+                                </button>
+                                <button type="button" @click="openPayModal({{ Js::from($p) }})"
+                                        class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold">
+                                    Bayar
+                                </button>
+                            @endif
+                            @if ($p->employee)
+                                <button type="button" @click="openEditEmployee({{ Js::from($p->employee) }})"
+                                        class="px-2.5 py-1.5 rounded-xl bg-white text-slate-700 border border-slate-300 text-[11px] font-semibold">
+                                    ✎ Edit
+                                </button>
+                                <form method="POST"
+                                      action="{{ route('backoffice.employees.destroy', $p->employee->id) }}"
+                                      onsubmit="return confirm('Hapus data karyawan ini secara permanen?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <input type="hidden" name="month" value="{{ $periodMonth }}">
+                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
+                                        🗑 Hapus
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                    @endif
+                </div>
+            @empty
+                <div class="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-xs text-slate-400">
+                    Belum ada data karyawan.
+                </div>
+            @endforelse
+        </div>
+
+        <!-- Index Rekap Gaji Bulanan Karyawan (Tabel Desktop >= md) -->
+        <div class="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
                 <div>
                     <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">
@@ -299,9 +402,11 @@
                     </h3>
                     <span class="text-[11px] text-slate-500">Total Gaji = Jumlah Hari Masuk &times; Uang Harian (+ Bonus - Potongan)</span>
                 </div>
-                <span class="text-xs font-bold text-slate-700 font-mono">
-                    Total: Rp {{ number_format($financialSummary['employee_payroll'], 0, ',', '.') }}
-                </span>
+                @if ($canViewOwnerSplit)
+                    <span class="text-xs font-bold text-slate-700 font-mono">
+                        Total: Rp {{ number_format($financialSummary['employee_payroll'], 0, ',', '.') }}
+                    </span>
+                @endif
             </div>
 
             <div class="overflow-x-auto">
@@ -423,7 +528,7 @@
                                                 </button>
                                                 <form method="POST"
                                                       action="{{ route('backoffice.employees.destroy', $p->employee->id) }}"
-                                                      onsubmit="return confirm('Hapus data karyawan {{ $p->employee->name }}?')">
+                                                      onsubmit="return confirm('Hapus data karyawan ini secara permanen?')">
                                                     @csrf
                                                     @method('DELETE')
                                                     <input type="hidden" name="month" value="{{ $periodMonth }}">
@@ -451,6 +556,56 @@
                 </table>
             </div>
         </div>
+
+        <!-- Daftar Master Karyawan (Semua Karyawan Aktif & Nonaktif — Edit & Hapus Selalu Mudah Diakses) -->
+        @if ($canManagePayroll && $employees->isNotEmpty())
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+                <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Daftar Master Karyawan</h3>
+                        <span class="text-[11px] text-slate-500">Kelola data, status aktif/nonaktif, uang harian, atau hapus karyawan</span>
+                    </div>
+                    <span class="text-xs font-mono font-semibold text-slate-500">{{ $employees->count() }} Orang</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    @foreach ($employees as $emp)
+                        <div class="p-3.5 rounded-xl border {{ $emp->is_active ? 'border-slate-200 bg-slate-50/50' : 'border-slate-200/70 bg-slate-100/70 opacity-80' }} flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-bold text-xs text-slate-800 truncate">{{ $emp->name }}</span>
+                                    @if (!$emp->is_active)
+                                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 font-semibold">Nonaktif</span>
+                                    @endif
+                                </div>
+                                <div class="text-[11px] text-slate-500 mt-0.5">
+                                    {{ $emp->position }} • <span class="font-mono font-semibold text-slate-700">Rp {{ number_format($emp->daily_rate, 0, ',', '.') }}/hr</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button"
+                                        @click="openEditEmployee({{ Js::from($emp) }})"
+                                        class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-semibold transition">
+                                    Edit
+                                </button>
+                                <form method="POST"
+                                      action="{{ route('backoffice.employees.destroy', $emp->id) }}"
+                                      onsubmit="return confirm('Hapus data karyawan ini secara permanen?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <input type="hidden" name="month" value="{{ $periodMonth }}">
+                                    <button type="submit"
+                                            class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-semibold transition">
+                                        Hapus
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
 
         <!-- Modal Tambah / Edit Karyawan -->
         @if ($canManagePayroll)

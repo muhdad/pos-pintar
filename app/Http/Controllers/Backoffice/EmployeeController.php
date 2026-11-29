@@ -13,6 +13,7 @@ use App\Services\Hr\PayrollService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -123,7 +124,7 @@ class EmployeeController extends Controller
             'position' => $validated['position'],
             'phone' => $validated['phone'] ?? null,
             'daily_rate' => $validated['daily_rate'],
-            'is_active' => $request->boolean('is_active', true),
+            'is_active' => $request->boolean('is_active'),
         ]);
 
         // Sinkronkan uang harian pada payroll bulan yang masih UNPAID
@@ -144,12 +145,17 @@ class EmployeeController extends Controller
     }
 
     /**
-     * Hapus Data Karyawan.
+     * Hapus Data Karyawan beserta riwayat absensi & payroll terkait.
      */
     public function destroy(Request $request, Employee $employee): RedirectResponse
     {
         $name = $employee->name;
-        $employee->delete();
+
+        DB::transaction(function () use ($employee) {
+            $employee->attendances()->delete();
+            $employee->payrolls()->delete();
+            $employee->delete();
+        });
 
         return redirect()->route('backoffice.employees.index', ['month' => $request->input('month', Carbon::now()->format('Y-m'))])
             ->with('status', "Data karyawan '{$name}' berhasil dihapus.");
