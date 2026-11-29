@@ -25,16 +25,34 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0 flex-wrap">
-                <!-- Filter Periode Bulan (Mulai Tanggal 1) -->
-                <form method="GET" action="{{ route('dashboard') }}" class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
-                    <span class="text-[10px] font-bold text-slate-400 uppercase">Buku:</span>
-                    <input type="month"
-                           name="month"
-                           value="{{ $selectedMonth ?? date('Y-m') }}"
-                           onchange="this.form.submit()"
-                           class="border-0 p-0 text-xs font-mono font-bold text-slate-800 focus:ring-0 bg-transparent"
-                           title="Pilih periode bulan (dimulai per tanggal 1)">
-                </form>
+                <!-- Filter Periode Bulan (Mulai Tanggal 1) + Shortcut Bulan Lalu -->
+                @php
+                    $prevMonthKey = \Carbon\Carbon::now()->subMonthNoOverflow()->format('Y-m');
+                    $prevMonthLabel = \Carbon\Carbon::now()->subMonthNoOverflow()->translatedFormat('M Y');
+                @endphp
+                <div class="flex items-center gap-1.5">
+                    <form method="GET" action="{{ route('dashboard') }}" class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase">Buku:</span>
+                        <input type="month"
+                               name="month"
+                               value="{{ $selectedMonth ?? date('Y-m') }}"
+                               onchange="this.form.submit()"
+                               class="border-0 p-0 text-xs font-mono font-bold text-slate-800 focus:ring-0 bg-transparent"
+                               title="Pilih periode bulan (dimulai per tanggal 1)">
+                    </form>
+                    @if(($selectedMonth ?? date('Y-m')) !== $prevMonthKey)
+                        <a href="{{ route('dashboard', ['month' => $prevMonthKey]) }}"
+                           class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition"
+                           title="Lihat riwayat & split bulan sebelumnya">
+                            &larr; {{ $prevMonthLabel }}
+                        </a>
+                    @else
+                        <a href="{{ route('dashboard') }}"
+                           class="px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition">
+                            Bulan Ini &rarr;
+                        </a>
+                    @endif
+                </div>
 
                 <!-- Export Excel Split Bill & Omset (Khusus Owner / Superadmin / Finance) -->
                 @if(auth()->user()?->canViewOwnerSplit())
@@ -119,8 +137,8 @@
             <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Omset Sebulan (MTD)</span>
-                        <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">{{ \Carbon\Carbon::now()->translatedFormat('M Y') }}</span>
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Omset Periode</span>
+                        <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">{{ ($periodStart ?? \Carbon\Carbon::now())->translatedFormat('M Y') }}</span>
                     </div>
                     <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
                         Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}
@@ -238,8 +256,8 @@
                 <!-- Box B: Bagi Hasil 1 Bulan Ini (MTD) -->
                 <div class="bg-slate-50/70 rounded-2xl p-4 border border-slate-200/70 space-y-3">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">2. Bagi Hasil Bulan Ini (Setelah Potong Gaji)</span>
-                        <span class="text-[10px] font-mono text-slate-400">{{ \Carbon\Carbon::now()->translatedFormat('F Y') }}</span>
+                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">2. Bagi Hasil Bulanan (Setelah Potong Gaji)</span>
+                        <span class="text-[10px] font-mono text-slate-500 font-semibold">{{ ($periodStart ?? \Carbon\Carbon::now())->translatedFormat('F Y') }}</span>
                     </div>
 
                     <div class="p-3 bg-white rounded-xl border border-slate-200/80 space-y-1.5 text-xs">

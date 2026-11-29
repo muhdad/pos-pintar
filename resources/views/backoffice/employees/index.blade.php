@@ -116,6 +116,10 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                @php
+                    $empPrevMonth = \Carbon\Carbon::now()->subMonthNoOverflow()->format('Y-m');
+                    $empPrevLabel = \Carbon\Carbon::now()->subMonthNoOverflow()->translatedFormat('M Y');
+                @endphp
                 <form method="GET" action="{{ route('backoffice.employees.index') }}" class="flex items-center gap-1.5">
                     <input type="month"
                            name="month"
@@ -123,6 +127,18 @@
                            onchange="this.form.submit()"
                            class="text-xs rounded-xl border-slate-200 bg-white py-2 px-3 font-mono font-semibold text-slate-800 shadow-xs">
                 </form>
+
+                @if($periodMonth !== $empPrevMonth)
+                    <a href="{{ route('backoffice.employees.index', ['month' => $empPrevMonth]) }}"
+                       class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+                        &larr; Gajian {{ $empPrevLabel }}
+                    </a>
+                @else
+                    <a href="{{ route('backoffice.employees.index') }}"
+                       class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition">
+                        Bulan Ini &rarr;
+                    </a>
+                @endif
 
                 @if ($canManagePayroll)
                     <a href="{{ route('backoffice.employees.export-excel', ['month' => $periodMonth]) }}"

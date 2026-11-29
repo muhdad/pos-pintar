@@ -292,7 +292,7 @@ class BackofficeController extends Controller
         // Siapkan Ringkasan
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
-            'Periode Laporan' => Carbon::now()->translatedFormat('F Y'),
+            'Periode Laporan' => $startOfMonth->translatedFormat('F Y'),
             'Total Omset Kotor (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
             'Total Belanja Restock Bahan' => '-Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
             'Biaya Operasional Lain' => '-Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
@@ -331,9 +331,9 @@ class BackofficeController extends Controller
         $sumSplitPengelola = 0;
         $sumSplitInvestor = 0;
 
-        // Loop setiap hari dari awal bulan hingga hari ini
+        // Loop setiap hari dari awal bulan hingga hari ini (atau akhir bulan untuk periode sebelumnya)
         $currentDate = $startOfMonth->copy();
-        $todayEnd = Carbon::today();
+        $todayEnd = $isCurrentMonth ? Carbon::today() : (clone $startOfMonth)->endOfMonth();
 
         while ($currentDate->lte($todayEnd)) {
             $dateKey = $currentDate->toDateString();
@@ -414,7 +414,7 @@ class BackofficeController extends Controller
         return $excelService->download(
             filename: $filename,
             title: 'LAPORAN REKAP OMSET & BAGI HASIL (SPLIT BILL) — SOTO LAMONGAN LESTARI',
-            subtitle: 'Periode Bulan: ' . Carbon::now()->translatedFormat('F Y') . ' | Dicetak: ' . Carbon::now()->format('d/m/Y H:i'),
+            subtitle: 'Periode Bulan: ' . $startOfMonth->translatedFormat('F Y') . ' | Dicetak: ' . Carbon::now()->format('d/m/Y H:i'),
             summary: $summary,
             headers: $headers,
             rows: $rows,
