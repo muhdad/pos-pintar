@@ -137,6 +137,24 @@ class RevisionFeaturesTest extends TestCase
         $this->assertEquals(round(max(0, $expectedNet) * 0.5), $summary['split_investor']);
     }
 
+    public function test_payroll_service_auto_migrates_missing_tables_without_crashing(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('employee_attendances');
+        \Illuminate\Support\Facades\Schema::dropIfExists('employee_payrolls');
+        \Illuminate\Support\Facades\Schema::dropIfExists('employees');
+        \Illuminate\Support\Facades\DB::table('migrations')
+            ->where('migration', '2026_11_29_000001_create_employees_and_payrolls_tables')
+            ->delete();
+
+        $this->actingAs($this->owner)
+            ->get(route('dashboard'))
+            ->assertStatus(200);
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('employees'));
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('employee_payrolls'));
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('employee_attendances'));
+    }
+
     public function test_role_scoping_and_cashier_logout_ui(): void
     {
         // 1. CASHIER: di /pos tidak ada tombol Backoffice, harus ada tombol Logout

@@ -8,15 +8,50 @@ use App\Models\EmployeeAttendance;
 use App\Models\EmployeePayroll;
 use App\Models\Order;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class PayrollService
 {
+    /**
+     * Pastikan tabel karyawan & penggajian sudah ada di database.
+     * Berguna saat deploy via Git webhook di shared hosting (misal Hostinger) tanpa menjalankan CLI migrate.
+     */
+    public function ensureTablesExist(): bool
+    {
+        if (
+            Schema::hasTable('employees')
+            && Schema::hasTable('employee_payrolls')
+            && Schema::hasTable('employee_attendances')
+        ) {
+            return true;
+        }
+
+        try {
+            Artisan::call('migrate', [
+                '--path' => 'database/migrations/2026_11_29_000001_create_employees_and_payrolls_tables.php',
+                '--force' => true,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Gagal auto-migrate tabel karyawan: ' . $e->getMessage());
+        }
+
+        return Schema::hasTable('employees')
+            && Schema::hasTable('employee_payrolls')
+            && Schema::hasTable('employee_attendances');
+    }
+
     /**
      * Pastikan setiap karyawan aktif memiliki baris payroll pada bulan periode tertentu (YYYY-MM).
      */
     public function ensureMonthlyPayrolls(string $tenantId, string $outletId, string $periodMonth): void
     {
+        if (! $this->ensureTablesExist()) {
+            return;
+        }
+
         $employees = Employee::where('outlet_id', $outletId)
             ->where('is_active', true)
             ->get();
@@ -77,14 +112,20 @@ class PayrollService
             ->sum('amount');
 
         // 4. Total Gaji Karyawan Bulanan (Akumulasi Hari Masuk x Uang Harian)
-        $payrolls = EmployeePayroll::where('outlet_id', $outletId)
-            ->where('period_month', $periodMonth)
-            ->with('employee')
-            ->get();
+        if ($this->ensureTablesExist()) {
+            $payrolls = EmployeePayroll::where('outlet_id', $outletId)
+                ->where('period_month', $periodMonth)
+                ->with('employee')
+                ->get();
 
-        $totalEmployeePayroll = (float) $payrolls->sum('total_salary');
-        $paidEmployeePayroll = (float) $payrolls->where('status', 'PAID')->sum('total_salary');
-        $unpaidEmployeePayroll = (float) $payrolls->where('status', 'UNPAID')->sum('total_salary');
+            $totalEmployeePayroll = (float) $payrolls->sum('total_salary');
+            $paidEmployeePayroll = (float) $payrolls->where('status', 'PAID')->sum('total_salary');
+            $unpaidEmployeePayroll = (float) $payrolls->where('status', 'UNPAID')->sum('total_salary');
+        } else {
+            $totalEmployeePayroll = 0.0;
+            $paidEmployeePayroll = 0.0;
+            $unpaidEmployeePayroll = 0.0;
+        }
 
         // 5. Total Semua Pengeluaran & Laba Bersih Siap Split Pemilik Usaha
         $totalExpense = $monthRestockExpense + $monthOperationalExpense + $totalEmployeePayroll;
