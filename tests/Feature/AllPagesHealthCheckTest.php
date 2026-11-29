@@ -76,16 +76,16 @@ class AllPagesHealthCheckTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_products_page_loads_successfully()
+    public function test_products_page_redirects_to_restock_when_disabled()
     {
         $response = $this->actingAs($this->adminUser)->get('/backoffice/products');
-        $response->assertStatus(200);
+        $response->assertRedirect(route('backoffice.restock'));
     }
 
-    public function test_inventory_page_loads_successfully()
+    public function test_inventory_page_redirects_to_restock_when_disabled()
     {
         $response = $this->actingAs($this->adminUser)->get('/backoffice/inventory');
-        $response->assertStatus(200);
+        $response->assertRedirect(route('backoffice.restock'));
     }
 
     public function test_orders_page_loads_successfully()
@@ -117,88 +117,36 @@ class AllPagesHealthCheckTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_can_restock_pure_physical_material_without_price_and_preserve_manual_hpp()
+    public function test_can_record_simple_restock_expense_with_receipt_proof()
     {
-        $material = \App\Models\RawMaterial::create([
-            'tenant_id' => $this->tenant->id,
-            'name' => 'Daging Ayam Broiler',
-            'unit' => 'gram',
-            'average_cost' => 75,
-            'minimum_stock' => 500,
-        ]);
-
-        // Restock murni bahan (tanpa harga / pure fisik)
-        $response = $this->actingAs($this->adminUser)->post('/backoffice/restock', [
-            'raw_material_id' => $material->id,
-            'purchase_quantity' => 2.5,
-            'purchase_unit' => 'kg',
-            'total_price' => null,
-            'supplier_name' => 'Pasar Tradisional',
-        ]);
-
-        $response->assertRedirect(route('backoffice.restock'));
-        $response->assertSessionHas('status');
-
-        // Verifikasi stok bertambah 2.5 kg = 2500 gram
-        $stock = \App\Models\OutletStock::where('outlet_id', $this->outlet->id)
-            ->where('raw_material_id', $material->id)
-            ->first();
-        $this->assertNotNull($stock);
-        $this->assertEquals(2500, (float) $stock->current_stock);
-
-        // Verifikasi HPP manual TIDAK diubah/ditimpa sistem (tetap 75)
-        $material->refresh();
-        $this->assertEquals(75, (float) $material->average_cost);
-
-        // Verifikasi tidak ada cashflow tercatat karena restock tanpa harga
-        $cashflow = \App\Models\Cashflow::where('outlet_id', $this->outlet->id)
-            ->where('category', 'RESTOCK_PURCHASE')
-            ->first();
-        $this->assertNull($cashflow);
-    }
-
-    public function test_can_restock_with_unit_conversion_and_cashflow_deduction()
-    {
-        $material = \App\Models\RawMaterial::create([
-            'tenant_id' => $this->tenant->id,
-            'name' => 'Daging Sapi Test',
-            'unit' => 'gram',
-            'average_cost' => 100,
-            'minimum_stock' => 500,
-        ]);
+        $file = \Illuminate\Http\UploadedFile::fake()->image('nota_pasar.jpg');
 
         $response = $this->actingAs($this->adminUser)->post('/backoffice/restock', [
-            'raw_material_id' => $material->id,
-            'purchase_quantity' => 1,
-            'purchase_unit' => 'kg',
-            'total_price' => 120000,
+            'item_name' => 'Belanja Ayam & Bumbu Soto',
+            'amount' => 350000,
             'supplier_name' => 'Pasar Pagi',
             'source_account' => 'CASH_DRAWER',
             'transaction_date' => now()->toDateString(),
-            'record_cashflow' => 1,
+            'notes' => 'Restock pagi',
+            'receipt_image' => $file,
         ]);
 
         $response->assertRedirect(route('backoffice.restock'));
         $response->assertSessionHas('status');
 
-        // Verifikasi stok bertambah 1 kg = 1000 gr
-        $stock = \App\Models\OutletStock::where('outlet_id', $this->outlet->id)
-            ->where('raw_material_id', $material->id)
-            ->first();
-        $this->assertNotNull($stock);
-        $this->assertEquals(1000, (float) $stock->current_stock);
-
-        // Verifikasi HPP manual tetap terjaga (tidak ter-overwrite)
-        $material->refresh();
-        $this->assertEquals(100, (float) $material->average_cost);
-
-        // Verifikasi pengeluaran tercatat di Cashflow OUTFLOW pengurang kas
         $cashflow = \App\Models\Cashflow::where('outlet_id', $this->outlet->id)
             ->where('category', 'RESTOCK_PURCHASE')
             ->where('type', 'OUTFLOW')
             ->first();
+
         $this->assertNotNull($cashflow);
-        $this->assertEquals(120000, (float) $cashflow->amount);
+        $this->assertEquals(350000, (float) $cashflow->amount);
+        $this->assertNotNull($cashflow->receipt_image_path);
+
+        // Cleanup uploaded fake image in public/uploads/restock
+        if ($cashflow->receipt_image_path && is_file(public_path($cashflow->receipt_image_path))) {
+            @unlink(public_path($cashflow->receipt_image_path));
+        }
     }
 
     public function test_users_management_page_loads_successfully()

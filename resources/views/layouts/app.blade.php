@@ -69,7 +69,8 @@
 
                 <!-- Navigation Groups -->
                 <nav class="flex-1 px-3 py-4 space-y-4 text-xs font-medium">
-                    <!-- Primary POS CTA (Soft Emerald) -->
+                    <!-- Primary POS CTA (Hanya untuk role yang boleh buka kasir: Owner, Superadmin, Manager) -->
+                    @if(auth()->user()?->canAccessPos())
                     <div>
                         <a href="{{ route('pos.index') }}" 
                            class="flex items-center justify-between px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-xl shadow-sm transition active:translate-y-px">
@@ -82,6 +83,7 @@
                             <span class="text-[10px] bg-emerald-700/60 px-1.5 py-0.5 rounded text-emerald-100 font-mono">F2</span>
                         </a>
                     </div>
+                    @endif
 
                     <!-- Group 1: Operasional -->
                     <div class="space-y-1">
@@ -102,26 +104,31 @@
                         </a>
                     </div>
 
-                    <!-- Group 2: Katalog & Stok -->
+                    <!-- Group 2: Restock & Pengeluaran (Menggantikan detail Menu/BOM & Gudang) -->
                     <div class="space-y-1">
-                        <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">KATALOG & GUDANG</span>
-                        <a href="{{ route('backoffice.products') }}" 
-                           class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl transition {{ request()->routeIs('backoffice.products*') ? 'bg-white/10 text-white font-semibold border border-white/10 shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }}">
+                        <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">RESTOCK & BELANJA</span>
+                        <a href="{{ route('backoffice.restock') }}" 
+                           class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl transition {{ request()->routeIs('backoffice.restock*') ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30 shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }}">
                             <svg class="w-4 h-4 text-inherit" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
                             </svg>
-                            <span>Menu & Resep (BOM)</span>
-                        </a>
-                        <a href="{{ route('backoffice.inventory') }}" 
-                           class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl transition {{ request()->routeIs('backoffice.inventory*') ? 'bg-white/10 text-white font-semibold border border-white/10 shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }}">
-                            <svg class="w-4 h-4 text-inherit" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                            </svg>
-                            <span>Stok Gudang (Auto Restock)</span>
+                            <span>Restock & Bukti Nota</span>
                         </a>
                     </div>
 
-                    <!-- Group 3: Keuangan & Arus Kas (Superadmin, Owner, Finance) -->
+                    <!-- Group 3: Karyawan & Penggajian Bulanan -->
+                    <div class="space-y-1">
+                        <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">SDM & GAJI</span>
+                        <a href="{{ route('backoffice.employees.index') }}" 
+                           class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl transition {{ request()->routeIs('backoffice.employees*') ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30 shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }}">
+                            <svg class="w-4 h-4 text-inherit" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span>{{ auth()->user()?->canManagePayroll() ? 'Karyawan & Gaji' : 'Absensi Karyawan' }}</span>
+                        </a>
+                    </div>
+
+                    <!-- Group 4: Keuangan & Arus Kas (Superadmin, Owner, Finance) -->
                     @if(auth()->user()?->isFinance())
                     <div class="space-y-1">
                         <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">KEUANGAN & KAS</span>
@@ -138,19 +145,8 @@
                     </div>
                     @endif
 
-                    <!-- Group 4: Restock Bahan -->
-                    <div class="space-y-1">
-                        <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">PEMBELIAN BAHAN</span>
-                        <a href="{{ route('backoffice.restock') }}" 
-                           class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl transition {{ request()->routeIs('backoffice.restock*') ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30 shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }}">
-                            <svg class="w-4 h-4 text-inherit" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                            </svg>
-                            <span>Restock Bahan (Konversi)</span>
-                        </a>
-                    </div>
-
-                    <!-- Group 5: Pengaturan -->
+                    <!-- Group 5: Pengaturan (Hanya Owner & Superadmin) -->
+                    @if(auth()->user()?->canManageUsers())
                     <div class="space-y-1">
                         <span class="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">PENGATURAN</span>
                         <a href="{{ route('backoffice.settings.index') }}" 
@@ -169,6 +165,7 @@
                             <span>Kelola Staf & Akun</span>
                         </a>
                     </div>
+                    @endif
                 </nav>
             </div>
 
@@ -213,14 +210,16 @@
 
                 <div class="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
                     <span class="text-slate-500 font-medium hidden sm:inline">{{ \Carbon\Carbon::now()->translatedFormat('l, d F Y') }}</span>
-                    <span class="text-slate-300 hidden sm:inline">|</span>
-                    <a href="{{ route('pos.index') }}" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition flex items-center gap-1.5 active:translate-y-px">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                        </svg>
-                        <span class="hidden sm:inline">Kasir POS</span>
-                        <span class="sm:hidden">Kasir</span>
-                    </a>
+                    @if(auth()->user()?->canAccessPos())
+                        <span class="text-slate-300 hidden sm:inline">|</span>
+                        <a href="{{ route('pos.index') }}" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition flex items-center gap-1.5 active:translate-y-px">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                            </svg>
+                            <span class="hidden sm:inline">Kasir POS</span>
+                            <span class="sm:hidden">Kasir</span>
+                        </a>
+                    @endif
                 </div>
             </header>
 
@@ -261,32 +260,52 @@
                         <span class="text-[9px] leading-tight block">Home</span>
                     </a>
 
-                    <!-- 2. Restock Bahan -->
+                    <!-- 2. Restock -->
                     <a href="{{ route('backoffice.restock') }}" 
                        class="flex flex-col items-center justify-center py-1 rounded-xl transition {{ request()->routeIs('backoffice.restock*') ? 'text-emerald-700 font-bold bg-emerald-50/80' : 'text-slate-500 hover:text-slate-900' }}">
                         <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
                         </svg>
                         <span class="text-[9px] leading-tight block">Restock</span>
                     </a>
 
-                    <!-- 3. Highlighted POS Kasir Button -->
-                    <a href="{{ route('pos.index') }}" 
-                       class="flex flex-col items-center justify-center -mt-3.5 py-1 transition group">
-                        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white flex items-center justify-center shadow-md border-2 border-white group-active:scale-95 transition">
-                            <span class="text-lg">🍜</span>
-                        </div>
-                        <span class="text-[9px] font-bold text-emerald-800 leading-tight block mt-0.5">Kasir POS</span>
-                    </a>
+                    <!-- 3. Center CTA: Kasir POS (jika boleh akses POS) atau Karyawan (jika Finance) -->
+                    @if(auth()->user()?->canAccessPos())
+                        <a href="{{ route('pos.index') }}" 
+                           class="flex flex-col items-center justify-center -mt-3.5 py-1 transition group">
+                            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white flex items-center justify-center shadow-md border-2 border-white group-active:scale-95 transition">
+                                <span class="text-lg">🍜</span>
+                            </div>
+                            <span class="text-[9px] font-bold text-emerald-800 leading-tight block mt-0.5">Kasir POS</span>
+                        </a>
+                    @else
+                        <a href="{{ route('backoffice.employees.index') }}" 
+                           class="flex flex-col items-center justify-center py-1 rounded-xl transition {{ request()->routeIs('backoffice.employees*') ? 'text-indigo-700 font-bold bg-indigo-50/80' : 'text-slate-500 hover:text-slate-900' }}">
+                            <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span class="text-[9px] leading-tight block">Gaji</span>
+                        </a>
+                    @endif
 
-                    <!-- 4. Keuangan / Arus Kas -->
-                    <a href="{{ route('backoffice.cashflow.index') }}" 
-                       class="flex flex-col items-center justify-center py-1 rounded-xl transition {{ request()->routeIs('backoffice.cashflow*') ? 'text-emerald-700 font-bold bg-emerald-50/80' : 'text-slate-500 hover:text-slate-900' }}">
-                        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span class="text-[9px] leading-tight block">Kas</span>
-                    </a>
+                    <!-- 4. Keuangan / Arus Kas (Finance+) atau Karyawan (Manager) -->
+                    @if(auth()->user()?->isFinance())
+                        <a href="{{ route('backoffice.cashflow.index') }}" 
+                           class="flex flex-col items-center justify-center py-1 rounded-xl transition {{ request()->routeIs('backoffice.cashflow*') ? 'text-emerald-700 font-bold bg-emerald-50/80' : 'text-slate-500 hover:text-slate-900' }}">
+                            <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <span class="text-[9px] leading-tight block">Kas</span>
+                        </a>
+                    @else
+                        <a href="{{ route('backoffice.employees.index') }}" 
+                           class="flex flex-col items-center justify-center py-1 rounded-xl transition {{ request()->routeIs('backoffice.employees*') ? 'text-indigo-700 font-bold bg-indigo-50/80' : 'text-slate-500 hover:text-slate-900' }}">
+                            <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span class="text-[9px] leading-tight block">Absen</span>
+                        </a>
+                    @endif
 
                     <!-- 5. Hamburger Menu -->
                     <button type="button" 

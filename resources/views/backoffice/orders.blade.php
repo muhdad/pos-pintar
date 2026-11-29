@@ -114,12 +114,14 @@
                     <span>CSV</span>
                 </a>
 
+                @if(auth()->user()?->canAccessPos())
                 <a href="{{ route('pos.index') }}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition flex items-center gap-1.5 active:translate-y-px">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                     </svg>
                     <span>Kasir POS (F2)</span>
                 </a>
+                @endif
             </div>
         </div>
 

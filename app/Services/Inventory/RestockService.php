@@ -249,4 +249,41 @@ class RestockService
 
         return $result;
     }
+
+    /**
+     * Catat Pengeluaran Restock Sederhana + Bukti Nota/Foto (tanpa perlu detail resep/BOM).
+     * Langsung mencatat pengeluaran ke tabel Cashflow (OUTFLOW RESTOCK_PURCHASE) sehingga otomatis
+     * memotong omset & tampil di laporan split pemilik usaha.
+     */
+    public function recordSimpleRestock(array $data, string $outletId, string $tenantId, ?int $userId = null): Cashflow
+    {
+        return DB::transaction(function () use ($data, $outletId, $tenantId, $userId) {
+            $itemName = trim((string) $data['item_name']);
+            $supplier = ! empty($data['supplier_name']) ? trim((string) $data['supplier_name']) : null;
+            $notes = ! empty($data['notes']) ? trim((string) $data['notes']) : null;
+
+            $description = "Restock: {$itemName}";
+            if ($supplier) {
+                $description .= " ({$supplier})";
+            }
+            if ($notes) {
+                $description .= " — {$notes}";
+            }
+
+            return Cashflow::create([
+                'tenant_id' => $tenantId,
+                'outlet_id' => $outletId,
+                'user_id' => $userId,
+                'type' => 'OUTFLOW',
+                'category' => 'RESTOCK_PURCHASE',
+                'amount' => (float) $data['amount'],
+                'source_account' => $data['source_account'] ?? 'CASH_DRAWER',
+                'transaction_date' => $data['transaction_date'] ?? Carbon::today()->toDateString(),
+                'reference_id' => $supplier,
+                'description' => mb_substr($description, 0, 255),
+                'receipt_image_path' => $data['receipt_image_path'] ?? null,
+                'is_h_minus_one_deduction' => true,
+            ]);
+        });
+    }
 }

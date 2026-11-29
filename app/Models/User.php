@@ -101,4 +101,29 @@ class User extends Authenticatable
     {
         return in_array($this->role, ['SUPERADMIN', 'OWNER', 'MANAGER', 'FINANCE', 'CASHIER']);
     }
+
+    public function canAccessBackoffice(): bool
+    {
+        return in_array($this->role, ['SUPERADMIN', 'OWNER', 'MANAGER', 'FINANCE']);
+    }
+
+    public function canAccessPos(): bool
+    {
+        return in_array($this->role, ['SUPERADMIN', 'OWNER', 'MANAGER', 'CASHIER']);
+    }
+
+    public function canViewOwnerSplit(): bool
+    {
+        return in_array($this->role, ['SUPERADMIN', 'OWNER', 'FINANCE']);
+    }
+
+    public function canManagePayroll(): bool
+    {
+        return in_array($this->role, ['SUPERADMIN', 'OWNER', 'FINANCE']);
+    }
+
+    public function canManageUsers(): bool
+    {
+        return in_array($this->role, ['SUPERADMIN', 'OWNER']);
+    }
 }

@@ -25,7 +25,8 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0 flex-wrap">
-                <!-- Export Excel Split Bill & Omset -->
+                <!-- Export Excel Split Bill & Omset (Khusus Owner / Superadmin / Finance) -->
+                @if(auth()->user()?->canViewOwnerSplit())
                 <a href="{{ route('backoffice.dashboard.export-excel') }}" 
                    class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
                    title="Unduh Laporan Rekap Omset & Split Bill Excel (.xls)">
@@ -34,18 +35,20 @@
                     </svg>
                     <span>Export Excel Split Bill</span>
                 </a>
+                @endif
 
                 <!-- Restock Bahan Cepat -->
                 <a href="{{ route('backoffice.restock') }}" 
                    class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
-                   title="Restock Bahan Baku & Pembelian Pasar">
+                   title="Catat Pengeluaran Restock & Bukti Nota">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                     </svg>
-                    <span>+ Restock Bahan</span>
+                    <span>+ Restock & Bukti</span>
                 </a>
 
-                <!-- Buka Layar Kasir -->
+                <!-- Buka Layar Kasir (Hanya untuk role dengan akses POS) -->
+                @if(auth()->user()?->canAccessPos())
                 <a href="{{ route('pos.index') }}" 
                    class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs tracking-wide shadow-xs transition flex items-center gap-1.5 active:translate-y-px">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -53,6 +56,7 @@
                     </svg>
                     <span>Layar Kasir</span>
                 </a>
+                @endif
             </div>
         </div>
 
@@ -117,36 +121,55 @@
                 </div>
             </div>
 
-            <!-- KPI 4: Estimasi Bagi Hasil 50% Bulan Ini (Split Bill) -->
+            <!-- KPI 4: Estimasi Bagi Hasil 50% Bulan Ini (Khusus Owner / Finance) atau Ringkas Transaksi (Manager) -->
+            @if(auth()->user()?->canViewOwnerSplit())
             <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Bagi Hasil 50% (Omset Bersih)</span>
-                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700">50 : 50</span>
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Split Pemilik Usaha (50%)</span>
+                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700">Net - Gaji</span>
                     </div>
                     <div class="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
-                        Rp{{ number_format($splitBillMonth['share_pengelola'] ?? 0, 0, ',', '.') }}
+                        Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}
                     </div>
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Kemarin H-1:</span>
-                    <span class="font-mono tabular-nums font-semibold text-slate-700">Rp{{ number_format($splitBillYesterday['share_pengelola'] ?? 0, 0, ',', '.') }}</span>
+                    <span>Gaji Karyawan:</span>
+                    <span class="font-mono tabular-nums font-semibold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
+            @else
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Transaksi Bulan Ini</span>
+                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">MTD</span>
+                    </div>
+                    <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
+                        {{ number_format($monthOrdersCount ?? 0, 0, ',', '.') }} Pesanan
+                    </div>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Rata-rata/Hari:</span>
+                    <span class="font-mono tabular-nums font-semibold text-slate-700">Rp{{ number_format($avgDailyRevenue ?? 0, 0, ',', '.') }}</span>
+                </div>
+            </div>
+            @endif
         </div>
 
-        <!-- 3. Dedicated Panel: Rekap Pembagian Hasil (Split Bill Usaha) -->
+        <!-- 3. Dedicated Panel: Rekap Pembagian Hasil (Split Bill Usaha) — Hanya Owner / Superadmin / Finance -->
+        @if(auth()->user()?->canViewOwnerSplit())
         <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                     <div class="flex items-center gap-2">
                         <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                         <h2 class="text-sm font-bold text-slate-800">
-                            Perhitungan Bagi Hasil (Split Bill Hasil Usaha Resto)
+                            Perhitungan Bagi Hasil (Split Bill Pemilik Usaha & Pengelola)
                         </h2>
                     </div>
                     <p class="text-xs text-slate-500 mt-0.5">
-                        Alokasi pembagian hasil transparan: Omset kotor dipotong biaya belanja restock bahan dan operasional untuk menghasilkan laba bersih.
+                        Omset kotor dipotong pengeluaran restock, operasional, serta gaji karyawan (hitungan harian per bulan) sebelum dibagi ke pemilik usaha.
                     </p>
                 </div>
 
@@ -204,7 +227,7 @@
                 <!-- Box B: Bagi Hasil 1 Bulan Ini (MTD) -->
                 <div class="bg-slate-50/70 rounded-2xl p-4 border border-slate-200/70 space-y-3">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">2. Bagi Hasil Bulan Ini (MTD)</span>
+                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">2. Bagi Hasil Bulan Ini (Setelah Potong Gaji)</span>
                         <span class="text-[10px] font-mono text-slate-400">{{ \Carbon\Carbon::now()->translatedFormat('F Y') }}</span>
                     </div>
 
@@ -214,15 +237,19 @@
                             <span class="font-bold text-slate-800 font-mono tabular-nums">Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex justify-between text-slate-500">
-                            <span>Total Belanja Restock Bahan:</span>
+                            <span>Total Pengeluaran Restock:</span>
                             <span class="font-mono tabular-nums text-rose-600">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex justify-between text-slate-500">
                             <span>Biaya Operasional Toko:</span>
                             <span class="font-mono tabular-nums text-rose-600">-Rp{{ number_format($monthOperationalExpense ?? 0, 0, ',', '.') }}</span>
                         </div>
-                        <div class="flex justify-between pt-1 border-t border-slate-100 font-semibold">
-                            <span class="text-slate-700">Omset Bersih Siap Bagi:</span>
+                        <div class="flex justify-between text-amber-800 font-medium">
+                            <a href="{{ route('backoffice.employees.index') }}" class="hover:underline">Gaji Karyawan (Harian &times; Masuk) &rarr;:</a>
+                            <span class="font-mono tabular-nums font-bold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
+                        </div>
+                        <div class="flex justify-between pt-1.5 border-t border-slate-100 font-semibold">
+                            <span class="text-slate-700">Pendapatan Bersih Siap Split:</span>
                             <span class="text-emerald-700 font-mono tabular-nums">Rp{{ number_format($monthNetRevenue ?? 0, 0, ',', '.') }}</span>
                         </div>
                     </div>
@@ -236,7 +263,7 @@
                             <span class="text-[9px] text-slate-400 block mt-0.5">Dari Kotor: Rp{{ number_format($splitBillMonth['gross_share_pengelola'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="p-3 rounded-xl bg-indigo-50/80 border border-indigo-200/80">
-                            <span class="text-[10px] font-semibold text-indigo-800 block">Split 50% Pemodal (Net)</span>
+                            <span class="text-[10px] font-semibold text-indigo-800 block">Split 50% Pemilik / Owner (Net)</span>
                             <span class="text-sm font-bold text-indigo-700 font-mono tabular-nums block mt-1">
                                 Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}
                             </span>
@@ -246,49 +273,55 @@
                 </div>
             </div>
         </div>
+        @endif
 
         <!-- 4. Primary Workspace Grid (12 Columns) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <!-- Left Column: Aktivitas Restock & Recent Orders Table (7 cols) -->
             <div class="lg:col-span-7 space-y-5">
-                <!-- Aktivitas Restock Bahan Terkini (Pengganti AI) -->
+                <!-- Aktivitas Pengeluaran Restock Terkini -->
                 <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
                     <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
                         <div class="flex items-center gap-2">
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-mono uppercase tracking-wider">Restock Bahan</span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 font-mono uppercase tracking-wider">Restock</span>
                             <span class="text-xs text-slate-500">
-                                Total Belanja Bulan Ini: <strong class="text-slate-800 font-mono">Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</strong>
+                                Total Belanja Bulan Ini: <strong class="text-rose-600 font-mono">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</strong>
                             </span>
                         </div>
                         <a href="{{ route('backoffice.restock') }}" class="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1">
-                            <span>+ Restock Bahan</span> &rarr;
+                            <span>+ Catat Restock</span> &rarr;
                         </a>
                     </div>
                     <div class="pt-3">
                         @if(!empty($recentRestocks) && $recentRestocks->isNotEmpty())
                             <div class="divide-y divide-slate-100">
-                                @foreach($recentRestocks as $movement)
-                                    <div class="py-2 flex items-center justify-between text-xs">
-                                        <div class="flex items-center gap-2.5">
-                                            <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-[10px]">
-                                                📦
+                                @foreach($recentRestocks as $restockItem)
+                                    <div class="py-2 flex items-center justify-between text-xs gap-3">
+                                        <div class="flex items-center gap-2.5 min-w-0">
+                                            <span class="w-7 h-7 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                                🧾
                                             </span>
-                                            <div>
-                                                <span class="font-bold text-slate-800 block">{{ $movement->outletStock?->rawMaterial?->name ?? 'Bahan Baku' }}</span>
-                                                <span class="text-[10px] text-slate-400">{{ $movement->notes }}</span>
+                                            <div class="min-w-0">
+                                                <span class="font-bold text-slate-800 block truncate">{{ $restockItem->description }}</span>
+                                                <span class="text-[10px] text-slate-400 block">
+                                                    {{ $restockItem->transaction_date?->format('d/m/Y') ?? '-' }}
+                                                    @if($restockItem->receipt_image_path)
+                                                        • <span class="text-emerald-700 font-semibold">Ada Bukti Foto</span>
+                                                    @endif
+                                                </span>
                                             </div>
                                         </div>
-                                        <div class="text-right">
-                                            <span class="font-bold text-emerald-700 font-mono">+{{ number_format($movement->quantity_delta, 0, ',', '.') }} {{ $movement->outletStock?->rawMaterial?->unit ?? 'gr' }}</span>
-                                            <span class="text-[10px] text-slate-400 block">{{ $movement->created_at?->diffForHumans() }}</span>
+                                        <div class="text-right shrink-0">
+                                            <span class="font-bold text-rose-600 font-mono">-Rp{{ number_format($restockItem->amount, 0, ',', '.') }}</span>
+                                            <span class="text-[10px] text-slate-400 block">{{ $restockItem->user?->name ?? 'Admin' }}</span>
                                         </div>
                                     </div>
                                 @endforeach
                             </div>
                         @else
                             <div class="text-center py-4 text-slate-400 text-xs">
-                                Belum ada riwayat restock bahan bulan ini.
-                                <a href="{{ route('backoffice.restock') }}" class="text-emerald-600 font-semibold hover:underline block mt-1">Lakukan Restock Sekarang</a>
+                                Belum ada catatan pengeluaran restock bulan ini.
+                                <a href="{{ route('backoffice.restock') }}" class="text-emerald-600 font-semibold hover:underline block mt-1">Catat Restock & Upload Bukti</a>
                             </div>
                         @endif
                     </div>
@@ -439,34 +472,41 @@
                     </div>
                 </div>
 
-                <!-- Status Persediaan Bahan Baku Kritis -->
-                <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
-                    <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Status Stok Bahan Baku</h3>
-                        <a href="{{ route('backoffice.inventory') }}" class="text-[11px] font-semibold text-emerald-700 hover:underline">
-                            Gudang &rarr;
+                <!-- Akses Cepat Pengeluaran Restock & Gaji Karyawan -->
+                <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+                    <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Restock & Penggajian Bulanan</h3>
+                        <a href="{{ route('backoffice.employees.index') }}" class="text-[11px] font-semibold text-indigo-700 hover:underline">
+                            Karyawan &rarr;
                         </a>
                     </div>
 
-                    <div class="space-y-2">
-                        @forelse ($lowStockItems as $stock)
-                            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex items-center justify-between text-xs">
-                                <div>
-                                    <span class="font-semibold text-slate-800 block">{{ $stock->rawMaterial->name }}</span>
-                                    <span class="text-[11px] text-slate-500 font-mono tabular-nums">
-                                        Sisa: <strong>{{ (float) $stock->current_stock }} {{ $stock->rawMaterial->unit }}</strong> (Min: {{ (float) $stock->rawMaterial->minimum_stock }})
-                                    </span>
-                                </div>
-                                <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                    Menipis
-                                </span>
+                    <div class="space-y-2.5 text-xs">
+                        <a href="{{ route('backoffice.restock') }}" class="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80 flex items-center justify-between hover:bg-rose-50 transition">
+                            <div>
+                                <span class="font-bold text-slate-800 block">Pengeluaran Restock (MTD)</span>
+                                <span class="text-[11px] text-slate-500">Lihat nota & bukti foto belanja</span>
                             </div>
-                        @empty
-                            <div class="py-4 text-center text-xs text-slate-500">
-                                <span class="font-semibold text-emerald-700 block">Semua Bahan Baku Aman</span>
-                                <span class="text-[11px] text-slate-400 mt-0.5 block">Semua persediaan berada di atas batas minimum.</span>
+                            <span class="font-mono font-bold text-rose-600">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
+                        </a>
+
+                        @if(auth()->user()?->canViewOwnerSplit())
+                        <a href="{{ route('backoffice.employees.index') }}" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between hover:bg-amber-50 transition">
+                            <div>
+                                <span class="font-bold text-slate-800 block">Gaji Karyawan (Hari Masuk)</span>
+                                <span class="text-[11px] text-slate-500">Pemotong omset sebelum split pemilik</span>
                             </div>
-                        @endforelse
+                            <span class="font-mono font-bold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
+                        </a>
+                        @else
+                        <a href="{{ route('backoffice.employees.index') }}" class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between hover:bg-indigo-50 transition">
+                            <div>
+                                <span class="font-bold text-slate-800 block">Checklist Absensi Karyawan</span>
+                                <span class="text-[11px] text-slate-500">Catat kehadiran staf hari ini</span>
+                            </div>
+                            <span class="text-[11px] font-bold text-indigo-700">Buka &rarr;</span>
+                        </a>
+                        @endif
                     </div>
                 </div>
             </div>

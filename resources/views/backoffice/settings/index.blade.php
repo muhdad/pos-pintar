@@ -38,6 +38,7 @@
                 </p>
             </div>
             
+            @if(auth()->user()?->canAccessPos())
             <div class="flex items-center gap-2 shrink-0">
                 <a href="{{ route('pos.index') }}" 
                    class="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-xs transition active:translate-y-px">
@@ -47,6 +48,7 @@
                     <span>Buka Layar Kasir</span>
                 </a>
             </div>
+            @endif
         </div>
 
         <form action="{{ route('backoffice.settings.update') }}" method="POST" enctype="multipart/form-data">

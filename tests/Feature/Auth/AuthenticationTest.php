@@ -19,15 +19,28 @@ class AuthenticationTest extends TestCase
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
-        $user = User::factory()->create();
+        $owner = User::factory()->create(['role' => 'OWNER']);
 
         $response = $this->post('/login', [
-            'email' => $user->email,
+            'email' => $owner->email,
             'password' => 'password',
         ]);
 
         $this->assertAuthenticated();
         $response->assertRedirect(route('dashboard', absolute: false));
+    }
+
+    public function test_cashier_is_redirected_to_pos_after_login(): void
+    {
+        $cashier = User::factory()->create(['role' => 'CASHIER']);
+
+        $response = $this->post('/login', [
+            'email' => $cashier->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect(route('pos.index', absolute: false));
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void

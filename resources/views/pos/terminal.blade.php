@@ -211,13 +211,33 @@
                     <span class="hidden md:inline">Buka Struk</span>
                 </button>
 
-                <!-- Backoffice Link -->
-                <a href="{{ route('dashboard') }}" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-xs flex items-center gap-1 shrink-0">
-                    <span class="hidden sm:inline">Backoffice</span>
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-                    </svg>
-                </a>
+                <!-- Backoffice Link (Disembunyikan total dari role CASHIER) -->
+                @if(auth()->user()?->canAccessBackoffice())
+                    <a href="{{ route('dashboard') }}" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-xs flex items-center gap-1 shrink-0">
+                        <span class="hidden sm:inline">Backoffice</span>
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </a>
+                @endif
+
+                <!-- User Info & Logout Button (Wajib ada untuk Kasir & semua role di POS) -->
+                <div class="flex items-center gap-1.5 pl-1.5 border-l border-slate-700/80 shrink-0">
+                    <span class="hidden xl:inline text-[11px] font-medium text-slate-300 max-w-[100px] truncate" title="{{ auth()->user()?->name }} ({{ auth()->user()?->role }})">
+                        {{ auth()->user()?->name ?? 'Kasir' }}
+                    </span>
+                    <form method="POST" action="{{ route('logout') }}" onsubmit="return confirm('Keluar (Logout) dari akun {{ auth()->user()?->name }}?')">
+                        @csrf
+                        <button type="submit"
+                                class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs font-semibold transition flex items-center gap-1.5 active:scale-95"
+                                title="Keluar / Ganti Akun Kasir">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                            </svg>
+                            <span class="hidden sm:inline">Logout</span>
+                        </button>
+                    </form>
+                </div>
             </div>
         </header>
 

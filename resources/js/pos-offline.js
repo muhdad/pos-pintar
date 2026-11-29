@@ -321,45 +321,15 @@ export function posTerminal() {
             // Jika produk dinonaktifkan dari backoffice
             if (product.is_active === false) return true;
 
-            // Jika tracking stok dinonaktifkan (unlimited)
-            if (!product.track_stock) return false;
-
-            // Jika ada field current_stock eksplisit (misal barang retail botol/kaleng)
-            if (product.current_stock !== undefined && product.current_stock !== null) {
-                return Number(product.current_stock) <= 0;
-            }
-
-            // Jika produk memiliki resep bahan baku (BOM) & gudang memiliki data stok
-            if (product.recipes && product.recipes.length > 0) {
-                const map = this.stockMap;
-                for (let i = 0; i < product.recipes.length; i++) {
-                    const recipe = product.recipes[i];
-                    const current = map[recipe.raw_material_id];
-                    if (current !== undefined && current < Number(recipe.quantity)) {
-                        return true;
-                    }
-                }
-            }
-
-            // Default: menu siap dijual di kasir
+            // Detail stok bahan baku & BOM sementara dinonaktifkan dari backoffice,
+            // sehingga seluruh menu aktif selalu siap dijual di kasir tanpa blokir resep.
             return false;
         },
 
         // Alasan stok habis untuk info kasir
         getOutOfStockReason(product) {
             if (product.is_active === false) return 'Menu sedang dinonaktifkan di Backoffice';
-            if (product.recipes && product.recipes.length > 0) {
-                const map = this.stockMap;
-                for (let i = 0; i < product.recipes.length; i++) {
-                    const recipe = product.recipes[i];
-                    const current = map[recipe.raw_material_id];
-                    if (current !== undefined && current < Number(recipe.quantity)) {
-                        const matName = recipe.raw_material?.name || 'Bahan Baku';
-                        return `Stok [${matName}] di gudang habis (sisa: ${current})`;
-                    }
-                }
-            }
-            return 'Stok gudang belum di-restock';
+            return 'Menu tersedia';
         },
 
         // Tambah item ke keranjang (0ms latency, client-side)

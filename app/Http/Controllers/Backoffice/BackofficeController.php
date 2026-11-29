@@ -19,6 +19,7 @@ use App\Services\Ai\AiConsultantService;
 use App\Services\Ai\BusinessDataAggregator;
 use App\Services\Ai\ReceiptOcrService;
 use App\Services\Export\ExcelExportService;
+use App\Services\Hr\PayrollService;
 use App\Services\Inventory\RestockService;
 use App\Services\Pos\InventoryDeductionService;
 use App\Services\Pos\OrderService;
@@ -37,7 +38,8 @@ class BackofficeController extends Controller
         protected BusinessDataAggregator $aggregator,
         protected AiConsultantService $consultantService,
         protected OrderService $orderService,
-        protected InventoryDeductionService $inventoryService
+        protected InventoryDeductionService $inventoryService,
+        protected PayrollService $payrollService
     ) {}
 
     /**
@@ -126,22 +128,15 @@ class BackofficeController extends Controller
         $daysInMonthPassed = max(1, (int) Carbon::now()->day);
         $avgDailyRevenue = round($monthRevenue / $daysInMonthPassed);
 
-        // Belanja Restock Bahan Bulan Ini (Pengeluaran Riil Pembelian Bahan Baku)
-        $monthRestockExpense = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-            ->where('type', 'OUTFLOW')
-            ->where('category', 'RESTOCK_PURCHASE')
-            ->sum('amount');
+        // Ringkasan Keuangan Bulanan & Gaji Karyawan dari PayrollService (Bebas Double-Count)
+        $currentMonthKey = Carbon::now()->format('Y-m');
+        $monthlyPayrollSummary = $this->payrollService->getMonthlyFinancialSummary($tenant->id, $outlet->id, $currentMonthKey);
 
-        // Pengeluaran Operasional Lain Bulan Ini (Gaji, Listrik, Operasional Toko)
-        $monthOperationalExpense = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-            ->where('type', 'OUTFLOW')
-            ->where('category', '!=', 'RESTOCK_PURCHASE')
-            ->sum('amount');
-
-        $monthTotalExpense = $monthRestockExpense + $monthOperationalExpense;
-        $monthNetRevenue = $monthRevenue - $monthTotalExpense;
+        $monthRestockExpense = $monthlyPayrollSummary['restock_expense'];
+        $monthOperationalExpense = $monthlyPayrollSummary['operational_expense'];
+        $monthEmployeePayroll = $monthlyPayrollSummary['employee_payroll'];
+        $monthTotalExpense = $monthlyPayrollSummary['total_expense'];
+        $monthNetRevenue = $monthlyPayrollSummary['net_profit'];
 
         // Estimasi COGS & Laba Kotor Bulan Ini
         $monthOrderIds = $monthOrders->pluck('id');
@@ -174,24 +169,26 @@ class BackofficeController extends Controller
             'total_omset' => $monthRevenue,
             'restock_expense' => $monthRestockExpense,
             'operational_expense' => $monthOperationalExpense,
+            'employee_payroll' => $monthEmployeePayroll,
             'total_expense' => $monthTotalExpense,
             'net_revenue' => $monthNetRevenue,
             'total_cogs' => $monthCogs,
             'gross_profit' => $monthGrossProfit,
-            // Bagi Hasil dari Omset Bersih (Setelah dipotong belanja restock & operasional)
-            'share_pengelola' => round(max(0, $monthNetRevenue) * 0.5),
-            'share_investor' => round(max(0, $monthNetRevenue) * 0.5),
+            // Bagi Hasil dari Omset Bersih (Setelah dipotong belanja restock, operasional, & gaji karyawan)
+            'share_pengelola' => $monthlyPayrollSummary['split_pengelola'],
+            'share_investor' => $monthlyPayrollSummary['split_investor'],
             // Bagi Hasil dari Omset Kotor (Gross Sales)
             'gross_share_pengelola' => round($monthRevenue * 0.5),
             'gross_share_investor' => round($monthRevenue * 0.5),
         ];
 
-        // 5 Restock Terakhir untuk Widget Dashboard
-        $outletStockIds = OutletStock::where('outlet_id', $outlet->id)->pluck('id');
-        $recentRestocks = StockMovement::whereIn('outlet_stock_id', $outletStockIds)
-            ->where('type', 'IN')
-            ->with('outletStock.rawMaterial')
-            ->latest()
+        // 5 Pengeluaran Restock Terakhir untuk Widget Dashboard
+        $recentRestocks = Cashflow::where('outlet_id', $outlet->id)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->with('user')
+            ->orderBy('transaction_date', 'desc')
+            ->orderBy('created_at', 'desc')
             ->limit(5)
             ->get();
 
@@ -214,6 +211,7 @@ class BackofficeController extends Controller
             'avgDailyRevenue',
             'monthRestockExpense',
             'monthOperationalExpense',
+            'monthEmployeePayroll',
             'monthTotalExpense',
             'monthNetRevenue',
             'monthCogs',
@@ -256,30 +254,35 @@ class BackofficeController extends Controller
         $yesterdayOrders = $ordersMonth->filter(fn ($o) => $o->created_at->format('Y-m-d') === $yesterdayStr);
         $yesterdayRevenue = (float) $yesterdayOrders->sum('final_amount');
 
-        // Total Restock Bahan dan Pengeluaran Bulan Ini
-        $totalRestockMonth = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-            ->where('type', 'OUTFLOW')
-            ->where('category', 'RESTOCK_PURCHASE')
-            ->sum('amount');
-        $totalNetRevenueMonth = $totalMonthRevenue - $totalRestockMonth;
+        // Total Restock Bahan, Operasional, & Gaji Karyawan Bulan Ini
+        $monthlySummary = $this->payrollService->getMonthlyFinancialSummary(
+            $tenant->id,
+            $outlet->id,
+            Carbon::now()->format('Y-m')
+        );
+        $totalRestockMonth = $monthlySummary['restock_expense'];
+        $totalOperationalMonth = $monthlySummary['operational_expense'];
+        $totalPayrollMonth = $monthlySummary['employee_payroll'];
+        $totalNetRevenueMonth = $monthlySummary['net_profit'];
 
         // Split Bill 50%
         $splitPengelolaMonth = round($totalMonthRevenue * 0.5);
         $splitInvestorMonth = round($totalMonthRevenue * 0.5);
-        $splitNetPengelolaMonth = round(max(0, $totalNetRevenueMonth) * 0.5);
-        $splitNetInvestorMonth = round(max(0, $totalNetRevenueMonth) * 0.5);
+        $splitNetPengelolaMonth = $monthlySummary['split_pengelola'];
+        $splitNetInvestorMonth = $monthlySummary['split_investor'];
 
         // Siapkan Ringkasan
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
             'Periode Laporan' => Carbon::now()->translatedFormat('F Y'),
             'Total Omset Kotor (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
-            'Total Belanja Restock Bahan' => 'Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
-            'Omset Bersih Setelah Restock' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
+            'Total Belanja Restock Bahan' => '-Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
+            'Biaya Operasional Lain' => '-Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
+            'Total Gaji Karyawan (Harian x Masuk)' => '-Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
+            'Pendapatan Bersih Siap Split' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
             'Total Transaksi Bulan Ini' => number_format($totalMonthOrders, 0, ',', '.') . ' Pesanan',
-            'Bagi Hasil 50% Pengelola (Omset Bersih)' => 'Rp ' . number_format($splitNetPengelolaMonth, 0, ',', '.'),
-            'Bagi Hasil 50% Pemodal (Omset Bersih)' => 'Rp ' . number_format($splitNetInvestorMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pengelola (Pendapatan Bersih)' => 'Rp ' . number_format($splitNetPengelolaMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pemodal / Owner (Pendapatan Bersih)' => 'Rp ' . number_format($splitNetInvestorMonth, 0, ',', '.'),
             'Bagi Hasil 50% Pengelola (Omset Kotor)' => 'Rp ' . number_format($splitPengelolaMonth, 0, ',', '.'),
             'Bagi Hasil 50% Pemodal (Omset Kotor)' => 'Rp ' . number_format($splitInvestorMonth, 0, ',', '.'),
         ];
@@ -402,19 +405,12 @@ class BackofficeController extends Controller
     }
 
     /**
-     * Manajemen Katalog Produk & Resep (BOM).
+     * Manajemen Katalog Produk & Resep (BOM) — Sementara dinonaktifkan sesuai arahan pemilik.
      */
-    public function products(Request $request): View
+    public function products(Request $request): RedirectResponse
     {
-        $tenant = $request->user()?->tenant ?? Tenant::first();
-        $categories = Category::where('tenant_id', $tenant->id)->get();
-        $rawMaterials = RawMaterial::where('tenant_id', $tenant->id)->get();
-        $products = Product::where('tenant_id', $tenant->id)
-            ->with(['category', 'recipes.rawMaterial'])
-            ->latest()
-            ->get();
-
-        return view('backoffice.products', compact('tenant', 'categories', 'rawMaterials', 'products'));
+        return redirect()->route('backoffice.restock')
+            ->with('status', 'Fitur detail Menu & Resep (BOM) sementara dinonaktifkan untuk penyederhanaan. Silakan catat belanja di menu Restock & Bukti Pengeluaran.');
     }
 
     /**
@@ -610,28 +606,12 @@ class BackofficeController extends Controller
     }
 
     /**
-     * Manajemen Bahan Baku & Stok Gudang Cabang.
+     * Manajemen Bahan Baku & Stok Gudang Cabang — Sementara dinonaktifkan sesuai arahan pemilik.
      */
-    public function inventory(Request $request): View
+    public function inventory(Request $request): RedirectResponse
     {
-        $tenant = $request->user()?->tenant ?? Tenant::first();
-        $outlet = $tenant?->outlets()->first() ?? Outlet::first();
-
-        $rawMaterials = RawMaterial::where('tenant_id', $tenant->id)
-            ->with(['outletStocks' => function ($q) use ($outlet) {
-                $q->where('outlet_id', $outlet->id);
-            }])
-            ->get();
-
-        $movements = StockMovement::whereHas('outletStock', function ($q) use ($outlet) {
-            $q->where('outlet_id', $outlet->id);
-        })
-        ->with('outletStock.rawMaterial')
-        ->latest('created_at')
-        ->limit(15)
-        ->get();
-
-        return view('backoffice.inventory', compact('tenant', 'outlet', 'rawMaterials', 'movements'));
+        return redirect()->route('backoffice.restock')
+            ->with('status', 'Fitur detail Gudang Bahan Baku sementara dinonaktifkan untuk penyederhanaan. Silakan catat belanja di menu Restock & Bukti Pengeluaran.');
     }
 
     /**
@@ -802,30 +782,45 @@ class BackofficeController extends Controller
     }
 
     /**
-     * Halaman Fitur Restock Bahan Baku Cerdas & Riwayat Belanja.
+     * Halaman Fitur Restock & Bukti Pengeluaran (Simpel: Nominal Belanja + Foto Nota/Bukti).
      */
     public function restock(Request $request): View
     {
         $tenant = $request->user()?->tenant ?? Tenant::first();
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
-        $rawMaterials = RawMaterial::where('tenant_id', $tenant->id)
-            ->with(['outletStocks' => fn ($q) => $q->where('outlet_id', $outlet->id)])
-            ->orderBy('name', 'asc')
-            ->get();
-
-        $outletStockIds = OutletStock::where('outlet_id', $outlet->id)->pluck('id');
-        $movements = StockMovement::whereIn('outlet_stock_id', $outletStockIds)
-            ->where('type', 'IN')
-            ->with('outletStock.rawMaterial')
-            ->latest()
-            ->paginate(15);
-
         $startOfMonth = Carbon::now()->startOfMonth()->toDateString();
         $todayStr = Carbon::today()->toDateString();
 
+        $query = Cashflow::where('outlet_id', $outlet->id)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->with('user');
+
+        if ($filterDate = $request->input('date')) {
+            $query->whereDate('transaction_date', $filterDate);
+        } elseif ($filterMonth = $request->input('month')) {
+            if (preg_match('/^\d{4}-\d{2}$/', (string) $filterMonth)) {
+                $mStart = Carbon::createFromFormat('Y-m', $filterMonth)->startOfMonth()->toDateString();
+                $mEnd = Carbon::createFromFormat('Y-m', $filterMonth)->endOfMonth()->toDateString();
+                $query->whereBetween('transaction_date', [$mStart, $mEnd]);
+            }
+        }
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('description', 'like', "%{$search}%")
+                    ->orWhere('reference_id', 'like', "%{$search}%");
+            });
+        }
+
+        $restocks = $query->orderBy('transaction_date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->paginate(15)
+            ->withQueryString();
+
         $totalMonthRestock = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereBetween('transaction_date', [$startOfMonth, $todayStr])
+            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
@@ -836,18 +831,32 @@ class BackofficeController extends Controller
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
 
+        $monthRestockCount = Cashflow::where('outlet_id', $outlet->id)
+            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->count();
+
+        $proofCount = Cashflow::where('outlet_id', $outlet->id)
+            ->whereBetween('transaction_date', [$startOfMonth, Carbon::now()->endOfMonth()->toDateString()])
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->whereNotNull('receipt_image_path')
+            ->count();
+
         return view('backoffice.restock.index', compact(
             'tenant',
             'outlet',
-            'rawMaterials',
-            'movements',
+            'restocks',
             'totalMonthRestock',
-            'totalTodayRestock'
+            'totalTodayRestock',
+            'monthRestockCount',
+            'proofCount'
         ));
     }
 
     /**
-     * Simpan Transaksi Restock Bahan Baku dengan Konversi Satuan Otomatis (Pure Bahan & HPP Manual).
+     * Simpan Catatan Pengeluaran Restock Beserta Bukti Foto Nota/Struk Belanja.
      */
     public function storeRestock(Request $request, RestockService $restockService): RedirectResponse
     {
@@ -855,32 +864,152 @@ class BackofficeController extends Controller
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
         $validated = $request->validate([
-            'raw_material_id' => 'required|exists:raw_materials,id',
-            'purchase_quantity' => 'required|numeric|min:0.0001',
-            'purchase_unit' => 'required|string|max:50',
-            'custom_conversion_factor' => 'nullable|numeric|min:0.0001',
-            'total_price' => 'nullable|numeric|min:0',
-            'supplier_name' => 'nullable|string|max:150',
-            'source_account' => 'nullable|string|in:CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
-            'transaction_date' => 'nullable|date',
-            'notes' => 'nullable|string|max:255',
-            'record_cashflow' => 'nullable',
+            'item_name' => 'required|string|max:180',
+            'amount' => 'required|numeric|min:1',
+            'supplier_name' => 'nullable|string|max:100',
+            'source_account' => 'required|string|in:CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
+            'transaction_date' => 'required|date',
+            'notes' => 'nullable|string|max:150',
+            'receipt_image' => 'nullable|image|max:5120',
         ]);
 
-        $result = $restockService->executeRestock(
-            $validated,
+        $receiptPath = null;
+        if ($request->hasFile('receipt_image')) {
+            $file = $request->file('receipt_image');
+            $filename = 'restock_' . time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
+            $destination = public_path('uploads/restock');
+            if (! is_dir($destination)) {
+                mkdir($destination, 0755, true);
+            }
+            $file->move($destination, $filename);
+            $receiptPath = 'uploads/restock/' . $filename;
+        }
+
+        $cashflow = $restockService->recordSimpleRestock(
+            [
+                'item_name' => $validated['item_name'],
+                'amount' => $validated['amount'],
+                'supplier_name' => $validated['supplier_name'] ?? null,
+                'source_account' => $validated['source_account'],
+                'transaction_date' => $validated['transaction_date'],
+                'notes' => $validated['notes'] ?? null,
+                'receipt_image_path' => $receiptPath,
+            ],
             $outlet->id,
             $tenant->id,
             $request->user()?->id
         );
 
-        if ($result['total_price'] > 0) {
-            $msg = "Restock {$result['material_name']} berhasil! Ditambahkan +{$result['converted_qty']} {$result['system_unit']} (Beli: {$result['purchase_qty']} {$result['purchase_unit']}, Rp " . number_format($result['total_price'], 0, ',', '.') . "). Stok kini: {$result['new_stock']} {$result['system_unit']}.";
-        } else {
-            $msg = "Restock {$result['material_name']} berhasil! Ditambahkan +{$result['converted_qty']} {$result['system_unit']} (Beli: {$result['purchase_qty']} {$result['purchase_unit']}). Stok kini: {$result['new_stock']} {$result['system_unit']}. HPP tetap manual.";
+        $proofInfo = $receiptPath ? ' beserta foto bukti restock' : '';
+
+        return redirect()->route('backoffice.restock')
+            ->with('status', "Pengeluaran restock '{$validated['item_name']}' (Rp " . number_format($cashflow->amount, 0, ',', '.') . "){$proofInfo} berhasil dicatat!");
+    }
+
+    /**
+     * Hapus Catatan Pengeluaran Restock beserta File Bukti Foto jika ada.
+     */
+    public function destroyRestock(Cashflow $cashflow): RedirectResponse
+    {
+        if ($cashflow->category !== 'RESTOCK_PURCHASE') {
+            abort(403, 'Data ini bukan transaksi restock.');
         }
 
-        return redirect()->route('backoffice.restock')->with('status', $msg);
+        if ($cashflow->receipt_image_path) {
+            $fullPath = public_path($cashflow->receipt_image_path);
+            if (is_file($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
+
+        $desc = $cashflow->description;
+        $cashflow->delete();
+
+        return redirect()->route('backoffice.restock')
+            ->with('status', "Catatan restock '{$desc}' berhasil dihapus.");
+    }
+
+    /**
+     * Export Laporan Pengeluaran Restock ke Excel (.xls).
+     */
+    public function exportRestockExcel(Request $request, ExcelExportService $excelService): StreamedResponse
+    {
+        $tenant = $request->user()?->tenant ?? Tenant::first();
+        $outlet = $tenant?->outlets()->first() ?? Outlet::first();
+
+        $query = Cashflow::where('outlet_id', $outlet->id)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->with('user');
+
+        if ($filterDate = $request->input('date')) {
+            $query->whereDate('transaction_date', $filterDate);
+        } elseif ($filterMonth = $request->input('month')) {
+            if (preg_match('/^\d{4}-\d{2}$/', (string) $filterMonth)) {
+                $mStart = Carbon::createFromFormat('Y-m', $filterMonth)->startOfMonth()->toDateString();
+                $mEnd = Carbon::createFromFormat('Y-m', $filterMonth)->endOfMonth()->toDateString();
+                $query->whereBetween('transaction_date', [$mStart, $mEnd]);
+            }
+        }
+
+        $restocks = $query->orderBy('transaction_date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $totalExpense = (float) $restocks->sum('amount');
+
+        $summary = [
+            'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
+            'Jumlah Transaksi Restock' => $restocks->count() . ' Nota',
+            'Total Pengeluaran Restock' => 'Rp ' . number_format($totalExpense, 0, ',', '.'),
+            'Dilengkapi Bukti Foto' => $restocks->whereNotNull('receipt_image_path')->count() . ' Nota',
+        ];
+
+        $headers = [
+            'No',
+            'Tanggal Belanja',
+            'Item / Keterangan Restock',
+            'Toko / Supplier',
+            'Sumber Kas',
+            'Nominal Pengeluaran (Rp)',
+            'Bukti Foto',
+            'Dicatat Oleh',
+        ];
+
+        $rows = [];
+        foreach ($restocks as $i => $r) {
+            $rows[] = [
+                ['value' => $i + 1, 'type' => 'center'],
+                ['value' => $r->transaction_date ? date('d/m/Y', strtotime($r->transaction_date)) : '-', 'type' => 'center'],
+                ['value' => $r->description, 'type' => 'text'],
+                ['value' => $r->reference_id ?: '-', 'type' => 'text'],
+                ['value' => $r->source_account ?? 'CASH_DRAWER', 'type' => 'center'],
+                ['value' => (float) $r->amount, 'type' => 'currency'],
+                ['value' => $r->receipt_image_path ? 'ADA BUKTI' : 'BELUM ADA', 'type' => $r->receipt_image_path ? 'badge-in' : 'badge-warn'],
+                ['value' => $r->user?->name ?? 'Admin', 'type' => 'text'],
+            ];
+        }
+
+        $totals = [
+            'TOTAL PENGELUARAN RESTOCK',
+            '',
+            '',
+            '',
+            '',
+            ['value' => $totalExpense, 'type' => 'currency'],
+            '',
+            '',
+        ];
+
+        return $excelService->download(
+            filename: 'Laporan_Pengeluaran_Restock_' . Carbon::now()->format('Ymd_His') . '.xls',
+            title: 'LAPORAN PENGELUARAN RESTOCK & BUKTI BELANJA — SOTO LAMONGAN LESTARI',
+            subtitle: 'Dicetak: ' . Carbon::now()->format('d/m/Y H:i'),
+            summary: $summary,
+            headers: $headers,
+            rows: $rows,
+            totals: $totals
+        );
     }
 
     /**

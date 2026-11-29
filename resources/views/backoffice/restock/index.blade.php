@@ -1,127 +1,32 @@
 <x-app-layout>
-    @section('page_title', 'Restock Bahan Baku')
+    @section('page_title', 'Restock & Bukti Pengeluaran')
 
     <div class="space-y-6 max-w-7xl mx-auto" x-data="{
-        rawMaterials: {{ Js::from($rawMaterials) }},
-        selectedMaterialId: '{{ $rawMaterials->first()?->id ?? '' }}',
-        purchaseQty: 1,
-        purchaseUnit: 'kg',
-        showExpenseSection: false,
-        priceInputType: 'total',
-        pricePerUnit: '',
-        totalPrice: '',
+        itemName: '',
+        amount: '',
         supplierName: '',
         sourceAccount: 'CASH_DRAWER',
         transactionDate: '{{ date('Y-m-d') }}',
         notes: '',
-        recordCashflow: false,
-        customFactor: null,
+        previewUrl: null,
+        modalProofOpen: false,
+        modalProofUrl: '',
+        modalProofTitle: '',
+        quickItems: ['Belanja Ayam & Daging', 'Sayuran & Bumbu Soto', 'Beras & Bahan Pokok', 'Gas LPG & Minyak Goreng', 'Teh, Gula & Es Batu', 'Kemasan, Cup & Plastik'],
 
-        get selectedMaterial() {
-            return this.rawMaterials.find(m => m.id === this.selectedMaterialId) || null;
-        },
-
-        get systemUnit() {
-            return this.selectedMaterial ? (this.selectedMaterial.unit || 'gram').toLowerCase() : 'gram';
-        },
-
-        get currentStock() {
-            if (!this.selectedMaterial || !this.selectedMaterial.outlet_stocks || !this.selectedMaterial.outlet_stocks[0]) {
-                return 0;
-            }
-            return Number(this.selectedMaterial.outlet_stocks[0].current_stock) || 0;
-        },
-
-        get currentHpp() {
-            return this.selectedMaterial ? Number(this.selectedMaterial.average_cost) || 0 : 0;
-        },
-
-        get unitCategory() {
-            const u = this.systemUnit;
-            if (['gram', 'gr', 'g', 'kg', 'ons'].includes(u)) return 'mass';
-            if (['ml', 'liter', 'l'].includes(u)) return 'volume';
-            return 'count';
-        },
-
-        get availableUnits() {
-            const cat = this.unitCategory;
-            if (cat === 'mass') {
-                return [
-                    { id: 'kg', label: 'Kilogram (kg) — x1.000 gram', factor: 1000 },
-                    { id: 'ons', label: 'Ons (100 gram) — x100 gram', factor: 100 },
-                    { id: 'gram', label: 'Gram (gr) — 1:1', factor: 1 },
-                    { id: 'kuintal', label: 'Kuintal (100 kg) — x100.000 gr', factor: 100000 },
-                    { id: 'custom', label: 'Kemasan Kustom (Isi Sendiri)', factor: 0 }
-                ];
-            } else if (cat === 'volume') {
-                return [
-                    { id: 'liter', label: 'Liter (L) — x1.000 ml', factor: 1000 },
-                    { id: 'ml', label: 'Mililiter (ml) — 1:1', factor: 1 },
-                    { id: 'galon', label: 'Galon (19 Liter) — x19.000 ml', factor: 19000 },
-                    { id: 'custom', label: 'Kemasan Kustom (Isi Sendiri)', factor: 0 }
-                ];
+        onFileChange(event) {
+            const file = event.target.files[0];
+            if (file) {
+                this.previewUrl = URL.createObjectURL(file);
             } else {
-                return [
-                    { id: 'pcs', label: 'Pcs / Butir / Biji — 1:1', factor: 1 },
-                    { id: 'lusin', label: 'Lusin (12 pcs) — x12', factor: 12 },
-                    { id: 'kodi', label: 'Kodi (20 pcs) — x20', factor: 20 },
-                    { id: 'tray', label: 'Tray / Rak Telur (30 butir) — x30', factor: 30 },
-                    { id: 'custom', label: 'Kemasan Kustom (Isi Sendiri)', factor: 0 }
-                ];
+                this.previewUrl = null;
             }
         },
 
-        init() {
-            this.syncDefaultUnit();
-        },
-
-        syncDefaultUnit() {
-            const cat = this.unitCategory;
-            if (cat === 'mass') {
-                this.purchaseUnit = this.systemUnit === 'kg' ? 'kg' : 'kg';
-            } else if (cat === 'volume') {
-                this.purchaseUnit = this.systemUnit === 'liter' ? 'liter' : 'liter';
-            } else {
-                this.purchaseUnit = 'pcs';
-            }
-        },
-
-        get conversionFactor() {
-            if (this.purchaseUnit === 'custom') {
-                return Number(this.customFactor) || 1;
-            }
-            const found = this.availableUnits.find(u => u.id === this.purchaseUnit);
-            if (found) {
-                if (this.systemUnit === 'kg') {
-                    if (this.purchaseUnit === 'kg') return 1;
-                    if (this.purchaseUnit === 'gram') return 0.001;
-                    if (this.purchaseUnit === 'ons') return 0.1;
-                }
-                if (this.systemUnit === 'liter') {
-                    if (this.purchaseUnit === 'liter') return 1;
-                    if (this.purchaseUnit === 'ml') return 0.001;
-                    if (this.purchaseUnit === 'galon') return 19;
-                }
-                return found.factor;
-            }
-            return 1;
-        },
-
-        get convertedQty() {
-            const q = Number(this.purchaseQty) || 0;
-            return Math.round(q * this.conversionFactor * 1000) / 1000;
-        },
-
-        get calculatedTotal() {
-            if (!this.showExpenseSection) return 0;
-            if (this.priceInputType === 'unit') {
-                return (Number(this.purchaseQty) || 0) * (Number(this.pricePerUnit) || 0);
-            }
-            return Number(this.totalPrice) || 0;
-        },
-
-        get newStock() {
-            return this.currentStock + this.convertedQty;
+        openProofModal(url, title) {
+            this.modalProofUrl = url;
+            this.modalProofTitle = title || 'Bukti Restock';
+            this.modalProofOpen = true;
         },
 
         formatRupiah(val) {
@@ -155,373 +60,344 @@
         @endif
 
         <!-- Header Section -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-stone-200/80">
-            <div>
-                <div class="flex items-center gap-2.5">
-                    <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-base shadow-xs">
-                        📦
-                    </span>
-                    <div>
-                        <h1 class="text-xl font-bold text-stone-800 tracking-tight">Restock Stok Bahan Baku</h1>
-                        <p class="text-xs text-stone-500 mt-0.5">
-                            Penambahan stok fisik bahan dengan konversi satuan otomatis (kg &rarr; gram, liter &rarr; ml). HPP menu & bahan murni manual.
-                        </p>
-                    </div>
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200/80">
+            <div class="flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-lg shadow-xs">
+                    🧾
+                </span>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-800 tracking-tight">Restock & Bukti Pengeluaran</h1>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Catat belanja restock harian beserta foto bukti nota/struk untuk memotong omset & menghitung laba bersih pemilik.
+                    </p>
                 </div>
             </div>
 
-            <!-- Quick Links -->
-            <div class="flex items-center gap-2">
-                <a href="{{ route('backoffice.inventory') }}" 
-                   class="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition flex items-center gap-1.5">
-                    <span>📋</span>
-                    <span>Gudang Bahan Baku</span>
-                </a>
-                <a href="{{ route('backoffice.products') }}" 
-                   class="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition flex items-center gap-1.5">
-                    <span>🍲</span>
-                    <span>Kelola Menu & HPP</span>
+            <div class="flex items-center gap-2 flex-wrap">
+                <a href="{{ route('backoffice.restock.export-excel', request()->query()) }}"
+                   class="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span>Export Excel Restock</span>
                 </a>
             </div>
         </div>
 
-        <!-- Banner Info Penting HPP Manual -->
-        <div class="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 flex items-start sm:items-center gap-3 text-xs text-amber-900 shadow-xs">
-            <span class="text-base leading-none">💡</span>
-            <div class="flex-1">
-                <span class="font-bold">Restock Murni Fisik Bahan & HPP Manual:</span>
-                <span class="text-amber-800 text-[11px] block sm:inline sm:ml-1">
-                    Cukup masukkan jumlah bahan yang dibeli di pasar. Sistem hanya menambah stok fisik di sistem. Nilai HPP menu & modal bahan baku tidak akan diubah atau ditimpa otomatis.
-                </span>
+        <!-- KPI Ringkas Pengeluaran Restock -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pengeluaran Restock Hari Ini</span>
+                <div class="text-xl font-bold text-rose-600 font-mono tabular-nums mt-1">
+                    Rp {{ number_format($totalTodayRestock ?? 0, 0, ',', '.') }}
+                </div>
+                <span class="text-[11px] text-slate-500 mt-1 block">{{ \Carbon\Carbon::today()->translatedFormat('d F Y') }}</span>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Restock Bulan Ini</span>
+                <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
+                    Rp {{ number_format($totalMonthRestock ?? 0, 0, ',', '.') }}
+                </div>
+                <span class="text-[11px] text-slate-500 mt-1 block">Otomatis memotong pendapatan bulan {{ \Carbon\Carbon::now()->translatedFormat('F Y') }}</span>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Kelengkapan Bukti Nota (Bulan Ini)</span>
+                <div class="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
+                    {{ $proofCount ?? 0 }} / {{ $monthRestockCount ?? 0 }} Nota
+                </div>
+                <span class="text-[11px] text-slate-500 mt-1 block">Transaksi restock dilengkapi foto bukti</span>
             </div>
         </div>
 
-        <!-- Main Grid: Form Restock Pintar (7 cols) + Riwayat Terkini (5 cols) -->
+        <!-- Main Grid: Form Catat Restock (5 cols) + Riwayat & Bukti Restock (7 cols) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-            <!-- Left: Form Input Restock Murni Bahan -->
-            <div class="lg:col-span-7 space-y-5">
-                <form method="POST" action="{{ route('backoffice.restock.store') }}" class="bg-white rounded-2xl sm:rounded-3xl border border-stone-200/80 p-4 sm:p-6 shadow-xs space-y-5">
+            <!-- Left: Form Input Restock & Upload Bukti -->
+            <div class="lg:col-span-5">
+                <form method="POST"
+                      action="{{ route('backoffice.restock.store') }}"
+                      enctype="multipart/form-data"
+                      class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
                     @csrf
 
-                    <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+                    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
                         <div class="flex items-center gap-2">
                             <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                            <h2 class="text-sm font-bold text-stone-800">Form Tambah Stok Bahan</h2>
+                            <h2 class="text-sm font-bold text-slate-800">Catat Pengeluaran Restock</h2>
                         </div>
-                        <span class="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                            Konversi Otomatis Aktif
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Simpel & Ada Bukti
                         </span>
                     </div>
 
-                    <!-- 1. Pilih Bahan Baku -->
+                    <!-- Quick Tag Suggestions -->
                     <div>
-                        <label class="block text-xs font-bold text-stone-700 mb-1.5">
-                            Pilih Bahan Baku <span class="text-rose-500">*</span>
-                        </label>
-                        <select name="raw_material_id" 
-                                x-model="selectedMaterialId" 
-                                @change="syncDefaultUnit()"
-                                required
-                                class="w-full text-xs rounded-xl border-stone-200 bg-white py-2.5 px-3 focus:ring-emerald-400 focus:border-emerald-400 font-medium text-stone-800 shadow-xs">
-                            @foreach ($rawMaterials as $mat)
-                                @php
-                                    $stk = $mat->outletStocks->first()?->current_stock ?? 0;
-                                @endphp
-                                <option value="{{ $mat->id }}">
-                                    {{ $mat->name }} (Satuan: {{ $mat->unit }} | Stok: {{ number_format($stk, 0, ',', '.') }} {{ $mat->unit }})
-                                </option>
-                            @endforeach
-                        </select>
-
-                        <!-- Info Snapshot Bahan Terpilih -->
-                        <template x-if="selectedMaterial">
-                            <div class="mt-2 p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 flex items-center justify-between text-[11px]">
-                                <span class="text-stone-600">
-                                    Satuan Dasar: <strong class="text-stone-800 uppercase font-mono" x-text="systemUnit"></strong>
-                                </span>
-                                <span class="text-stone-600">
-                                    Stok Saat Ini: <strong class="text-emerald-800 font-mono font-bold" x-text="currentStock.toLocaleString('id-ID') + ' ' + systemUnit"></strong>
-                                </span>
-                                <span class="text-stone-600">
-                                    HPP Manual: <strong class="text-stone-700 font-mono" x-text="formatRupiah(currentHpp) + '/' + systemUnit"></strong>
-                                </span>
-                            </div>
-                        </template>
+                        <label class="block text-[11px] font-semibold text-slate-500 mb-1.5">Pilih Cepat Item Restock (Opsional):</label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <template x-for="tag in quickItems" :key="tag">
+                                <button type="button"
+                                        @click="itemName = tag"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition"
+                                        :class="itemName === tag ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'">
+                                    <span x-text="tag"></span>
+                                </button>
+                            </template>
+                        </div>
                     </div>
 
-                    <!-- 2. Kuantitas Beli & Satuan Beli (Target Auto-Conversion) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-bold text-stone-700 mb-1.5">
-                                Kuantitas Beli di Pasar / Toko <span class="text-rose-500">*</span>
-                            </label>
-                            <input type="number" 
-                                   name="purchase_quantity" 
-                                   x-model.number="purchaseQty" 
-                                   step="any" 
-                                   min="0.0001" 
+                    <!-- 1. Nama Item / Keterangan Restock -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            Item / Kebutuhan Restock <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="text"
+                               name="item_name"
+                               x-model="itemName"
+                               required
+                               placeholder="Contoh: Belanja Ayam 10kg, Sayur, & Bumbu Pasar"
+                               class="w-full text-xs rounded-xl border-slate-200 py-2.5 px-3 font-medium text-slate-800 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
+                    </div>
+
+                    <!-- 2. Nominal Pengeluaran -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            Total Pengeluaran Restock (Rp) <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-xs font-bold text-slate-400 font-mono">Rp</span>
+                            <input type="number"
+                                   name="amount"
+                                   x-model="amount"
+                                   min="1"
+                                   step="any"
                                    required
-                                   placeholder="Contoh: 1 atau 2.5"
-                                   class="w-full text-xs rounded-xl border-stone-200 py-2.5 px-3 font-mono font-bold text-stone-800 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
-                            <span class="text-[10px] text-stone-400 mt-1 block">Contoh: Beli 1 (kg) atau 500 (gr)</span>
+                                   placeholder="Contoh: 350000"
+                                   class="w-full text-sm rounded-xl border-slate-200 pl-9 py-2.5 pr-3 font-mono font-bold text-slate-900 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
                         </div>
-
-                        <div>
-                            <label class="block text-xs font-bold text-stone-700 mb-1.5">
-                                Satuan Saat Beli <span class="text-rose-500">*</span>
-                            </label>
-                            <select name="purchase_unit" 
-                                    x-model="purchaseUnit" 
-                                    required
-                                    class="w-full text-xs rounded-xl border-stone-200 bg-white py-2.5 px-3 font-medium text-stone-800 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
-                                <template x-for="u in availableUnits" :key="u.id">
-                                    <option :value="u.id" x-text="u.label"></option>
-                                </template>
-                            </select>
-                            <span class="text-[10px] text-stone-400 mt-1 block">Sistem otomatis mengonversi ke satuan dasar</span>
-                        </div>
+                        <span x-show="Number(amount) > 0" x-cloak class="text-[11px] font-semibold text-rose-600 font-mono mt-1 block">
+                            Pengeluaran: <span x-text="formatRupiah(amount)"></span>
+                        </span>
                     </div>
 
-                    <!-- Input Kustom Faktor (Hanya muncul jika pilih custom) -->
-                    <div x-show="purchaseUnit === 'custom'" x-cloak class="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-xs space-y-1.5">
-                        <label class="block font-bold text-amber-900">
-                            1 Kemasan Kustom Berisi Berapa <span class="uppercase font-mono" x-text="systemUnit"></span>?
-                        </label>
-                        <input type="number" 
-                               name="custom_conversion_factor" 
-                               x-model.number="customFactor" 
-                               step="any" 
-                               placeholder="Contoh: 1 dus = 24 botol / 1 karung = 25000 gr"
-                               class="w-full text-xs rounded-xl border-amber-300 py-2 px-3 font-mono">
-                    </div>
-
-                    <!-- 3. LIVE PREVIEW KONVERSI OTOMATIS (Hasil Kalkulasi Fisik Stok) -->
-                    <div class="p-4 rounded-2xl bg-gradient-to-br from-emerald-50/90 to-teal-50/80 border border-emerald-200/90 space-y-3">
-                        <div class="flex items-center justify-between pb-2 border-b border-emerald-200/60">
-                            <span class="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                                <span>⚡</span> Hasil Konversi Otomatis ke Sistem
-                            </span>
-                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-mono">Instan</span>
-                        </div>
-
-                        <div class="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
-                            <div class="bg-white/80 p-2.5 rounded-xl border border-emerald-200/60 min-w-0">
-                                <span class="text-[10px] text-stone-500 block truncate">Beli di Pasar</span>
-                                <span class="font-bold text-stone-800 font-mono text-xs sm:text-sm block mt-0.5 truncate" x-text="(purchaseQty || 0) + ' ' + purchaseUnit"></span>
-                            </div>
-                            <div class="bg-white/80 p-2.5 rounded-xl border border-emerald-200/60 min-w-0">
-                                <span class="text-[10px] text-emerald-700 font-semibold block truncate">Masuk ke Sistem</span>
-                                <span class="font-bold text-emerald-800 font-mono text-xs sm:text-sm block mt-0.5 truncate" x-text="'+' + convertedQty.toLocaleString('id-ID') + ' ' + systemUnit"></span>
-                            </div>
-                            <div class="bg-white/80 p-2.5 rounded-xl border border-emerald-200/60 min-w-0">
-                                <span class="text-[10px] text-stone-500 block truncate">Stok Akhir Nanti</span>
-                                <span class="font-bold text-stone-800 font-mono text-xs sm:text-sm block mt-0.5 truncate" x-text="newStock.toLocaleString('id-ID') + ' ' + systemUnit"></span>
-                            </div>
-                        </div>
-
-                        <div class="text-[11px] text-emerald-800 flex items-center justify-between pt-1 font-medium">
-                            <span>Status HPP Bahan: <strong class="font-mono font-bold">Manual (Tetap Rp <span x-text="currentHpp.toLocaleString('id-ID')"></span>/<span x-text="systemUnit"></span>)</strong></span>
-                            <span class="text-[10px] text-emerald-700 bg-white/70 px-2 py-0.5 rounded-lg border border-emerald-200">
-                                Stok bertambah instan
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- 4. Section Biaya & Arus Kas (Opsional) -->
-                    <div class="pt-2 border-t border-stone-100">
-                        <button type="button" 
-                                @click="showExpenseSection = !showExpenseSection" 
-                                class="w-full flex items-center justify-between p-3 rounded-2xl bg-stone-50 hover:bg-stone-100/80 border border-stone-200/70 text-xs font-semibold text-stone-700 transition">
-                            <span class="flex items-center gap-2">
-                                <span class="text-sm">💰</span>
-                                <span>Catat Nominal Harga Beli & Potong Kas Toko (Opsional)</span>
-                            </span>
-                            <span class="text-xs text-stone-400 font-mono" x-text="showExpenseSection ? '▲ Tutup' : '▼ Buka'"></span>
-                        </button>
-
-                        <div x-show="showExpenseSection" x-cloak class="mt-3 p-4 bg-stone-50/70 rounded-2xl border border-stone-200/80 space-y-4">
-                            <div class="space-y-3">
-                                <div class="flex items-center justify-between">
-                                    <label class="text-xs font-bold text-stone-700">
-                                        Nominal Pembelian Bahan (Opsional)
-                                    </label>
-                                    <div class="flex items-center gap-2 text-[11px]">
-                                        <label class="inline-flex items-center gap-1 cursor-pointer">
-                                            <input type="radio" value="total" x-model="priceInputType" class="text-emerald-600 focus:ring-emerald-400">
-                                            <span class="text-stone-600 font-medium">Total Nota</span>
-                                        </label>
-                                        <label class="inline-flex items-center gap-1 cursor-pointer">
-                                            <input type="radio" value="unit" x-model="priceInputType" class="text-emerald-600 focus:ring-emerald-400">
-                                            <span class="text-stone-600 font-medium">Harga/Satuan</span>
-                                        </label>
-                                    </div>
-                                </div>
-
-                                <div x-show="priceInputType === 'total'">
-                                    <div class="relative">
-                                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-xs font-bold text-stone-400 font-mono">Rp</span>
-                                        <input type="number" 
-                                               name="total_price" 
-                                               x-model="totalPrice"
-                                               min="0" 
-                                               step="any"
-                                               placeholder="Kosongkan jika hanya ingin restock bahan"
-                                               class="w-full text-xs rounded-xl border-stone-200 pl-9 py-2.5 pr-3 font-mono font-bold text-stone-800 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
-                                    </div>
-                                </div>
-
-                                <div x-show="priceInputType === 'unit'" x-cloak>
-                                    <div class="relative">
-                                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-xs font-bold text-stone-400 font-mono">Rp</span>
-                                        <input type="number" 
-                                               x-model.number="pricePerUnit" 
-                                               min="0" 
-                                               step="any"
-                                               placeholder="Contoh: 120000 per kg"
-                                               class="w-full text-xs rounded-xl border-stone-200 pl-9 py-2.5 pr-3 font-mono font-bold text-stone-800 focus:ring-emerald-400 focus:border-emerald-400 shadow-xs">
-                                    </div>
-                                    <div class="mt-1 flex justify-between items-center text-[11px] text-stone-500">
-                                        <span>Total: <strong class="text-stone-800 font-mono font-bold" x-text="formatRupiah(calculatedTotal)"></strong></span>
-                                        <input type="hidden" name="total_price" :value="calculatedTotal">
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                                <div>
-                                    <label class="block font-semibold text-stone-700 mb-1">Sumber Dana Kas</label>
-                                    <select name="source_account" 
-                                            x-model="sourceAccount" 
-                                            class="w-full text-xs rounded-xl border-stone-200 py-2 px-3 bg-white focus:ring-emerald-400 focus:border-emerald-400">
-                                        <option value="CASH_DRAWER">Laci Kasir (Cash Drawer)</option>
-                                        <option value="BANK_ACCOUNT">Transfer Bank</option>
-                                        <option value="PETTY_CASH">Kas Kecil (Petty Cash)</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="block font-semibold text-stone-700 mb-1">Tanggal Belanja</label>
-                                    <input type="date" 
-                                           name="transaction_date" 
-                                           x-model="transactionDate" 
-                                           class="w-full text-xs rounded-xl border-stone-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
-                                </div>
-                            </div>
-
-                            <div class="p-2.5 bg-white rounded-xl border border-stone-200 flex items-center justify-between">
-                                <label class="flex items-center gap-2 cursor-pointer">
-                                    <input type="checkbox" 
-                                           name="record_cashflow" 
-                                           value="1" 
-                                           x-model="recordCashflow" 
-                                           class="rounded text-emerald-600 focus:ring-emerald-400 w-4 h-4">
-                                    <span class="text-xs text-stone-700 font-medium">Catat pengeluaran ke buku kas (potong kas omset toko)</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 5. Info Pelengkap (Toko / Catatan) -->
+                    <!-- 3. Tanggal & Sumber Dana -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div>
-                            <label class="block font-semibold text-stone-700 mb-1">Nama Toko / Pasar (Opsional)</label>
-                            <input type="text" 
-                                   name="supplier_name" 
-                                   x-model="supplierName" 
-                                   placeholder="Contoh: Pasar Pagi / Agen Daging"
-                                   class="w-full text-xs rounded-xl border-stone-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
+                            <label class="block font-bold text-slate-700 mb-1">Tanggal Belanja <span class="text-rose-500">*</span></label>
+                            <input type="date"
+                                   name="transaction_date"
+                                   x-model="transactionDate"
+                                   required
+                                   class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
                         </div>
-
                         <div>
-                            <label class="block text-xs font-semibold text-stone-700 mb-1">Catatan Tambahan (Opsional)</label>
-                            <input type="text" 
-                                   name="notes" 
-                                   x-model="notes" 
-                                   placeholder="Contoh: Daging sapi bagian paha"
-                                   class="w-full text-xs rounded-xl border-stone-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
+                            <label class="block font-bold text-slate-700 mb-1">Sumber Dana Kas <span class="text-rose-500">*</span></label>
+                            <select name="source_account"
+                                    x-model="sourceAccount"
+                                    required
+                                    class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 bg-white focus:ring-emerald-400 focus:border-emerald-400">
+                                <option value="CASH_DRAWER">Laci Kasir (Cash Drawer)</option>
+                                <option value="BANK_ACCOUNT">Transfer Bank / QRIS</option>
+                                <option value="PETTY_CASH">Kas Kecil (Petty Cash)</option>
+                            </select>
                         </div>
                     </div>
 
-                    <!-- Tombol Simpan -->
-                    <div class="pt-2 flex justify-end">
-                        <button type="submit" 
-                                class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-2">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                            </svg>
-                            <span>Tambah Stok Bahan Sekarang</span>
-                        </button>
+                    <!-- 4. Toko / Supplier & Catatan -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1">Toko / Pasar / Supplier</label>
+                            <input type="text"
+                                   name="supplier_name"
+                                   x-model="supplierName"
+                                   placeholder="Contoh: Pasar Induk / Pak Budi"
+                                   class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1">Catatan (Opsional)</label>
+                            <input type="text"
+                                   name="notes"
+                                   x-model="notes"
+                                   placeholder="Keterangan tambahan..."
+                                   class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 focus:ring-emerald-400 focus:border-emerald-400">
+                        </div>
                     </div>
+
+                    <!-- 5. Upload Foto Bukti Restock / Nota -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            Foto Bukti Restock / Struk Belanja
+                            <span class="text-[10px] font-normal text-slate-400">(Maks. 5MB — Kamera / Galeri)</span>
+                        </label>
+                        <label class="flex flex-col items-center justify-center w-full p-4 border-2 border-dashed border-slate-300 hover:border-emerald-400 rounded-2xl bg-slate-50/70 hover:bg-emerald-50/30 cursor-pointer transition text-center">
+                            <template x-if="!previewUrl">
+                                <div class="space-y-1">
+                                    <span class="text-2xl block">📸</span>
+                                    <span class="text-xs font-semibold text-slate-700 block">Klik untuk Foto Nota atau Pilih Gambar</span>
+                                    <span class="text-[10px] text-slate-400 block">JPG, PNG, WEBP — langsung dari tablet/HP</span>
+                                </div>
+                            </template>
+                            <template x-if="previewUrl">
+                                <div class="space-y-2 w-full">
+                                    <img :src="previewUrl" alt="Preview Bukti Restock" class="max-h-40 mx-auto rounded-xl border border-slate-200 shadow-xs object-contain">
+                                    <span class="text-[11px] font-semibold text-emerald-700 block">✓ Foto siap diunggah (klik untuk ganti)</span>
+                                </div>
+                            </template>
+                            <input type="file"
+                                   name="receipt_image"
+                                   accept="image/*"
+                                   capture="environment"
+                                   @change="onFileChange($event)"
+                                   class="hidden">
+                        </label>
+                    </div>
+
+                    <button type="submit"
+                            class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                        </svg>
+                        <span>Simpan Pengeluaran & Bukti Restock</span>
+                    </button>
                 </form>
             </div>
 
-            <!-- Right: Riwayat Restock Terkini (5 cols) -->
-            <div class="lg:col-span-5 space-y-4">
-                <div class="bg-white rounded-3xl border border-stone-200/80 p-5 shadow-xs space-y-4">
-                    <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+            <!-- Right: Riwayat Pengeluaran Restock & Bukti Nota -->
+            <div class="lg:col-span-7 space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                    <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
                         <div>
-                            <h3 class="text-xs font-bold text-stone-800 uppercase tracking-wide">Riwayat Mutasi Bahan Masuk</h3>
-                            <span class="text-[11px] text-stone-500">Pencatatan penambahan stok bahan baku</span>
+                            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Daftar Pengeluaran Restock & Bukti</h3>
+                            <span class="text-[11px] text-slate-500">Seluruh catatan belanja bahan & nota restock</span>
                         </div>
-                        <a href="{{ route('backoffice.inventory') }}" class="text-xs font-semibold text-emerald-700 hover:underline">
-                            Gudang &rarr;
-                        </a>
+
+                        <form method="GET" action="{{ route('backoffice.restock') }}" class="flex flex-wrap items-center gap-1.5">
+                            <input type="month"
+                                   name="month"
+                                   value="{{ request('month', date('Y-m')) }}"
+                                   onchange="this.form.submit()"
+                                   class="text-xs rounded-xl border-slate-200 bg-white py-1.5 px-2.5 font-mono text-slate-700">
+                            <input type="text"
+                                   name="search"
+                                   value="{{ request('search') }}"
+                                   placeholder="Cari item/toko..."
+                                   class="text-xs rounded-xl border-slate-200 bg-white py-1.5 px-2.5 w-36 text-slate-700">
+                            <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700 transition">
+                                Cari
+                            </button>
+                        </form>
                     </div>
 
-                    @if ($movements->isNotEmpty())
-                        <div class="divide-y divide-stone-100">
-                            @foreach ($movements as $m)
-                                <div class="py-3 text-xs space-y-1">
-                                    <div class="flex items-center justify-between">
-                                        <div class="flex items-center gap-2">
-                                            <span class="w-5 h-5 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-bold">
-                                                +
-                                            </span>
-                                            <span class="font-bold text-stone-800">{{ $m->outletStock?->rawMaterial?->name ?? 'Bahan' }}</span>
+                    @if ($restocks->isNotEmpty())
+                        <div class="divide-y divide-slate-100">
+                            @foreach ($restocks as $item)
+                                <div class="p-4 hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="flex items-start gap-3 min-w-0">
+                                        @if ($item->receipt_image_path)
+                                            <button type="button"
+                                                    @click="openProofModal('{{ asset($item->receipt_image_path) }}', '{{ addslashes($item->description) }}')"
+                                                    class="w-14 h-14 rounded-xl border border-slate-200 overflow-hidden shrink-0 bg-slate-100 hover:ring-2 hover:ring-emerald-400 transition group relative"
+                                                    title="Klik untuk memperbesar foto bukti">
+                                                <img src="{{ asset($item->receipt_image_path) }}" alt="Bukti" class="w-full h-full object-cover">
+                                                <span class="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 text-white text-[9px] font-bold flex items-center justify-center transition">Lihat</span>
+                                            </button>
+                                        @else
+                                            <div class="w-14 h-14 rounded-xl border border-dashed border-slate-200 shrink-0 bg-slate-50 flex flex-col items-center justify-center text-slate-400">
+                                                <span class="text-base">🧾</span>
+                                                <span class="text-[8px] font-medium">No Foto</span>
+                                            </div>
+                                        @endif
+
+                                        <div class="min-w-0 space-y-1">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="font-bold text-xs text-slate-800">{{ $item->description }}</span>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                                <span class="font-mono">{{ $item->transaction_date ? $item->transaction_date->format('d/m/Y') : '-' }}</span>
+                                                <span>•</span>
+                                                <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-medium text-[10px]">
+                                                    {{ $item->source_account === 'CASH_DRAWER' ? 'Laci Kasir' : ($item->source_account === 'BANK_ACCOUNT' ? 'Transfer Bank' : 'Kas Kecil') }}
+                                                </span>
+                                                @if ($item->reference_id)
+                                                    <span>• Toko: <strong class="text-slate-700">{{ $item->reference_id }}</strong></span>
+                                                @endif
+                                                <span>• Oleh: {{ $item->user?->name ?? 'Admin' }}</span>
+                                            </div>
                                         </div>
-                                        <span class="font-bold text-emerald-700 font-mono tabular-nums">
-                                            +{{ number_format($m->quantity_delta, 0, ',', '.') }} {{ $m->outletStock?->rawMaterial?->unit ?? 'gr' }}
-                                        </span>
                                     </div>
 
-                                    <p class="text-[11px] text-stone-500 line-clamp-2 pl-7">
-                                        {{ $m->notes }}
-                                    </p>
+                                    <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                                        <div class="text-left sm:text-right">
+                                            <span class="text-sm font-bold text-rose-600 font-mono tabular-nums block">
+                                                -Rp {{ number_format($item->amount, 0, ',', '.') }}
+                                            </span>
+                                            @if ($item->receipt_image_path)
+                                                <button type="button"
+                                                        @click="openProofModal('{{ asset($item->receipt_image_path) }}', '{{ addslashes($item->description) }}')"
+                                                        class="text-[10px] font-semibold text-emerald-700 hover:underline">
+                                                    📎 Lihat Bukti Foto
+                                                </button>
+                                            @else
+                                                <span class="text-[10px] text-slate-400">Belum ada foto bukti</span>
+                                            @endif
+                                        </div>
 
-                                    <div class="flex items-center justify-between text-[10px] text-stone-400 pl-7 pt-0.5">
-                                        <span>Sisa Stok: <strong class="text-stone-700 font-mono">{{ number_format($m->balance_after, 0, ',', '.') }} {{ $m->outletStock?->rawMaterial?->unit ?? 'gr' }}</strong></span>
-                                        <span>{{ $m->created_at?->diffForHumans() }}</span>
+                                        <form method="POST"
+                                              action="{{ route('backoffice.restock.destroy', $item->id) }}"
+                                              onsubmit="return confirm('Hapus catatan restock ini?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                                    title="Hapus Restock">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                </svg>
+                                            </button>
+                                        </form>
                                     </div>
                                 </div>
                             @endforeach
                         </div>
 
-                        <div class="pt-2">
-                            {{ $movements->links() }}
-                        </div>
+                        @if ($restocks->hasPages())
+                            <div class="p-4 border-t border-slate-100">
+                                {{ $restocks->links() }}
+                            </div>
+                        @endif
                     @else
-                        <div class="text-center py-12 text-stone-400 text-xs">
-                            <span class="text-3xl block mb-2">📦</span>
-                            Belum ada riwayat restock bahan baku.
+                        <div class="text-center py-14 text-slate-400 text-xs">
+                            <span class="text-3xl block mb-2">🧾</span>
+                            Belum ada catatan pengeluaran restock pada periode ini.
                         </div>
                     @endif
                 </div>
+            </div>
+        </div>
 
-                <!-- Petunjuk Ringkas Sistem & HPP Manual -->
-                <div class="bg-stone-50/80 rounded-3xl border border-stone-200/80 p-4 text-xs space-y-2">
-                    <div class="flex items-center gap-2 font-bold text-stone-800">
-                        <span>💡</span>
-                        <span>Prinsip Stok & HPP di Toko Anda</span>
-                    </div>
-                    <ul class="text-[11px] text-stone-600 space-y-1.5 pl-4 list-disc">
-                        <li><strong>Restock Satuan Pintar:</strong> Masukkan 1 kg, otomatis tercatat +1.000 gram ke dalam stok bahan dasar dapur Anda.</li>
-                        <li><strong>HPP Murni Manual:</strong> Anda memegang kendali penuh atas nilai modal menu & bahan di menu Produk & Gudang Bahan Baku.</li>
-                        <li><strong>Kasir POS:</strong> Setiap transaksi pesanan berhasil, sistem memotong stok bahan baku resep secara otomatis tanpa merubah harga modal manual Anda.</li>
-                    </ul>
+        <!-- Modal Zoom Preview Bukti Restock -->
+        <div x-show="modalProofOpen"
+             x-cloak
+             class="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+            <div class="bg-white rounded-2xl max-w-lg w-full p-4 shadow-2xl border border-slate-200 space-y-3"
+                 @click.outside="modalProofOpen = false">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                    <h3 class="text-xs font-bold text-slate-800 truncate pr-4" x-text="modalProofTitle"></h3>
+                    <button type="button" @click="modalProofOpen = false" class="text-slate-400 hover:text-slate-800 font-bold p-1">✕</button>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2 flex items-center justify-center max-h-[70vh] overflow-auto">
+                    <img :src="modalProofUrl" alt="Bukti Restock" class="max-h-[65vh] w-auto rounded-lg object-contain">
+                </div>
+                <div class="flex justify-end gap-2">
+                    <a :href="modalProofUrl" target="_blank" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+                        Buka Ukuran Penuh
+                    </a>
+                    <button type="button" @click="modalProofOpen = false" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold">
+                        Tutup
+                    </button>
                 </div>
             </div>
-
         </div>
     </div>
 </x-app-layout>

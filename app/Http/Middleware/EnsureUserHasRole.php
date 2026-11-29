@@ -45,6 +45,12 @@ class EnsureUserHasRole
                 ->with('error', 'Akses Backoffice terbatas untuk Owner dan Manager. Anda dialihkan ke Layar Kasir.');
         }
 
+        // Jika staf Finance mencoba mengakses Terminal Kasir POS, arahkan ke Dashboard Keuangan
+        if ($user->role === 'FINANCE' && $request->is('pos*')) {
+            return redirect()->route('dashboard')
+                ->with('error', 'Akses Terminal Kasir POS tidak tersedia untuk peran Finance.');
+        }
+
         abort(403, 'Anda tidak memiliki hak akses ke modul ini.');
     }
 }
