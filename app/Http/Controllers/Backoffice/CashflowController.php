@@ -41,8 +41,9 @@ class CashflowController extends Controller
         ];
 
         if (empty($filters['date']) && $selectedMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
-            $mStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->toDateString();
-            $mEnd = Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->toDateString();
+            [$mStartCarbon, $mEndCarbon] = CashflowService::resolvePeriodBounds($selectedMonth);
+            $mStart = $mStartCarbon->toDateString();
+            $mEnd = $mEndCarbon->toDateString();
             $filters['start_date'] = $mStart;
             $filters['end_date'] = $mEnd;
         }

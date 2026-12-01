@@ -109,16 +109,17 @@
         <!-- SECTION 0: SALDO KESELURUHAN REKENING BANK & CASH DI KASIR -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div class="bg-white rounded-2xl border border-indigo-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-700 block">Saldo Rekening Bank</span>
                     <div class="mt-1 font-mono text-xl font-bold text-stone-900">
                         Rp {{ number_format(max(0, $cfBalances['bank_account'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <p class="text-[11px] text-stone-500 mt-0.5">
+                    <p class="text-[10px] text-stone-500 mt-0.5 leading-relaxed">
+                        Masuk Rp {{ number_format($cfBalances['bank_inflow_manual'] ?? 0, 0, ',', '.') }}
+                        + QRIS Rp {{ number_format($cfBalances['bank_pos_sales'] ?? 0, 0, ',', '.') }}
+                        &minus; Keluar Rp {{ number_format($cfBalances['bank_outflow'] ?? 0, 0, ',', '.') }}
                         @if(($cfBalances['bank_account'] ?? 0) < 0)
-                            Selisih keluar Rp {{ number_format(abs($cfBalances['bank_account']), 0, ',', '.') }} &bull; klik + Isi Rekening
-                        @else
-                            Modal + QRIS/Transfer dikurangi keluar bank
+                            &bull; <strong class="text-amber-700">Kurang Rp {{ number_format(abs($cfBalances['bank_account']), 0, ',', '.') }}</strong>
                         @endif
                     </p>
                 </div>
@@ -130,16 +131,17 @@
             </div>
 
             <div class="bg-white rounded-2xl border border-teal-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-teal-700 block">Saldo Cash di Kasir</span>
                     <div class="mt-1 font-mono text-xl font-bold text-stone-900">
                         Rp {{ number_format(max(0, $cfBalances['cash_kasir'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <p class="text-[11px] text-stone-500 mt-0.5">
+                    <p class="text-[10px] text-stone-500 mt-0.5 leading-relaxed">
+                        Masuk Rp {{ number_format($cfBalances['cash_inflow_manual'] ?? 0, 0, ',', '.') }}
+                        + Tunai Rp {{ number_format($cfBalances['cash_pos_sales'] ?? 0, 0, ',', '.') }}
+                        &minus; Keluar Rp {{ number_format($cfBalances['cash_outflow'] ?? 0, 0, ',', '.') }}
                         @if(($cfBalances['cash_kasir'] ?? 0) < 0)
-                            Selisih keluar Rp {{ number_format(abs($cfBalances['cash_kasir']), 0, ',', '.') }} &bull; klik + Isi Cash
-                        @else
-                            Laci Kasir Rp {{ number_format(max(0, $cfBalances['cash_drawer'] ?? 0), 0, ',', '.') }} &bull; Kas Kecil Rp {{ number_format(max(0, $cfBalances['petty_cash'] ?? 0), 0, ',', '.') }}
+                            &bull; <strong class="text-amber-700">Kurang Rp {{ number_format(abs($cfBalances['cash_kasir']), 0, ',', '.') }}</strong>
                         @endif
                     </p>
                 </div>
@@ -156,7 +158,7 @@
                     <div class="mt-1 font-mono text-xl font-bold text-white">
                         Rp {{ number_format(max(0, $cfBalances['total'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <p class="text-[11px] text-stone-300 mt-0.5">Gabungan Rekening Bank + Cash di Kasir</p>
+                    <p class="text-[10px] text-stone-300 mt-0.5">Rekening Bank + Cash Kasir (sejak 30 Nov 2026)</p>
                 </div>
                 <span class="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white/10 text-emerald-200">Real-Time</span>
             </div>

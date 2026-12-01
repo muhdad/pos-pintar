@@ -71,8 +71,8 @@ class BackofficeController extends Controller
         if (! preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
             $selectedMonth = Carbon::now()->format('Y-m');
         }
-        $periodStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
-        $periodEnd = (clone $periodStart)->endOfMonth();
+        $periodDisplay = Carbon::createFromFormat('Y-m', $selectedMonth);
+        [$periodStart, $periodEnd] = CashflowService::resolvePeriodBounds($selectedMonth);
         $isCurrentMonth = ($selectedMonth === Carbon::now()->format('Y-m'));
 
         $recentOrders = Order::where('tenant_id', $tenant->id)
@@ -101,7 +101,7 @@ class BackofficeController extends Controller
 
         $ordersToday = Order::where('tenant_id', $tenant->id)
             ->whereDate('created_at', $todayStr)
-            ->where('status', 'PAID')
+            ->whereIn('status', ['PAID', 'paid', 'COMPLETED'])
             ->get(['final_amount', 'created_at']);
 
         foreach ($ordersToday as $ord) {
@@ -155,16 +155,18 @@ class BackofficeController extends Controller
             'cash_balance' => $todayCashBalance,
         ];
 
-        // 2. Omset & Modal Bulan Terpilih (Mulai Tanggal 1 s/d Akhir Bulan)
+        // 2. Omset & Modal Bulan Terpilih (Khusus Desember 2026 dimulai sejak 30 Nov 2026)
         $startOfMonth = $periodStart->copy()->startOfDay();
         $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : $periodEnd->copy()->endOfDay();
         $monthOrders = Order::where('tenant_id', $tenant->id)
             ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->whereIn('status', ['PAID', 'paid'])
+            ->whereIn('status', ['PAID', 'paid', 'COMPLETED'])
             ->get();
         $monthRevenue = (float) $monthOrders->sum('final_amount');
         $monthOrdersCount = $monthOrders->count();
-        $daysInMonthPassed = $isCurrentMonth ? max(1, (int) Carbon::now()->day) : $periodStart->daysInMonth;
+        $daysInMonthPassed = $isCurrentMonth
+            ? max(1, (int) $periodStart->copy()->startOfDay()->diffInDays(Carbon::today()->startOfDay()) + 1)
+            : max(1, (int) $periodStart->copy()->startOfDay()->diffInDays($periodEnd->copy()->startOfDay()) + 1);
         $avgDailyRevenue = round($monthRevenue / $daysInMonthPassed);
 
         $monthModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
@@ -217,7 +219,8 @@ class BackofficeController extends Controller
             'gross_share_investor' => round($monthRevenue * 0.5),
         ];
 
-        // Saldo Keseluruhan per Akun (Rekening Bank vs Cash Kasir) & Modal Keseluruhan lintas bulan
+        // Metrik cashflow hari ini (Tunai vs QRIS) + Saldo Keseluruhan per Akun (Rekening Bank vs Cash Kasir)
+        $cashflowMetrics = $cashflowService->getTurnoverMetrics($outlet->id, $todayStr);
         $accountCapitalSummary = $cashflowService->getAccountAndCapitalSummary($outlet->id);
 
         // 5 Pengeluaran Restock Terakhir pada periode bulan terpilih
@@ -235,9 +238,11 @@ class BackofficeController extends Controller
             'tenant',
             'outlet',
             'selectedMonth',
+            'periodDisplay',
             'periodStart',
             'periodEnd',
             'metrics',
+            'cashflowMetrics',
             'latestAiReport',
             'recentOrders',
             'lowStockItems',
@@ -285,14 +290,15 @@ class BackofficeController extends Controller
         if (! preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
             $selectedMonth = Carbon::now()->format('Y-m');
         }
-        $startOfMonth = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
+        $periodDisplay = Carbon::createFromFormat('Y-m', $selectedMonth);
+        [$startOfMonth, $periodEndBound] = CashflowService::resolvePeriodBounds($selectedMonth);
         $isCurrentMonth = ($selectedMonth === Carbon::now()->format('Y-m'));
-        $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : (clone $startOfMonth)->endOfMonth()->endOfDay();
+        $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : $periodEndBound->copy()->endOfDay();
 
         // Ambil seluruh order berstatus PAID di bulan terpilih
         $ordersMonth = Order::where('tenant_id', $tenant->id)
             ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->whereIn('status', ['PAID', 'paid'])
+            ->whereIn('status', ['PAID', 'paid', 'COMPLETED'])
             ->with(['payments', 'items'])
             ->orderBy('created_at', 'asc')
             ->get();
@@ -326,7 +332,7 @@ class BackofficeController extends Controller
         // Siapkan Ringkasan
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
-            'Periode Laporan' => $startOfMonth->translatedFormat('F Y'),
+            'Periode Laporan' => $periodDisplay->translatedFormat('F Y'),
             'Total Modal Awal Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
             'Total Omset Kotor / Gross (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
             'Total Belanja Restock Bahan' => '-Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
@@ -366,9 +372,9 @@ class BackofficeController extends Controller
         $sumSplitPengelola = 0;
         $sumSplitInvestor = 0;
 
-        // Loop setiap hari dari awal bulan hingga hari ini (atau akhir bulan untuk periode sebelumnya)
+        // Loop setiap hari dari awal periode hingga hari ini (atau akhir periode untuk bulan sebelumnya)
         $currentDate = $startOfMonth->copy();
-        $todayEnd = $isCurrentMonth ? Carbon::today() : (clone $startOfMonth)->endOfMonth();
+        $todayEnd = $isCurrentMonth ? Carbon::today() : $periodEndBound->copy()->startOfDay();
 
         while ($currentDate->lte($todayEnd)) {
             $dateKey = $currentDate->toDateString();
@@ -449,7 +455,7 @@ class BackofficeController extends Controller
         return $excelService->download(
             filename: $filename,
             title: 'LAPORAN REKAP OMSET & BAGI HASIL (SPLIT BILL) — SOTO LAMONGAN LESTARI',
-            subtitle: 'Periode Bulan: ' . $startOfMonth->translatedFormat('F Y') . ' | Dicetak: ' . Carbon::now()->format('d/m/Y H:i'),
+            subtitle: 'Periode Bulan: ' . $periodDisplay->translatedFormat('F Y') . ' | Dicetak: ' . Carbon::now()->format('d/m/Y H:i'),
             summary: $summary,
             headers: $headers,
             rows: $rows,
@@ -841,8 +847,7 @@ class BackofficeController extends Controller
             ->with(['items.product', 'user', 'payments']);
 
         if ($selectedMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth)) {
-            $mStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->startOfDay();
-            $mEnd = Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->endOfDay();
+            [$mStart, $mEnd] = CashflowService::resolvePeriodBounds($selectedMonth);
             $query->whereBetween('created_at', [$mStart, $mEnd]);
         }
 
@@ -871,12 +876,10 @@ class BackofficeController extends Controller
             $selectedMonth = Carbon::now()->format('Y-m');
         }
 
-        $periodStart = $selectedMonth !== 'all'
-            ? Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth()->toDateString()
-            : Carbon::now()->startOfMonth()->toDateString();
-        $periodEnd = $selectedMonth !== 'all'
-            ? Carbon::createFromFormat('Y-m', $selectedMonth)->endOfMonth()->toDateString()
-            : Carbon::now()->endOfMonth()->toDateString();
+        $effectiveMonth = ($selectedMonth !== 'all') ? $selectedMonth : Carbon::now()->format('Y-m');
+        [$pStartCarbon, $pEndCarbon] = CashflowService::resolvePeriodBounds($effectiveMonth);
+        $periodStart = $pStartCarbon->toDateString();
+        $periodEnd = $pEndCarbon->toDateString();
         $todayStr = Carbon::today()->toDateString();
 
         $query = Cashflow::where('outlet_id', $outlet->id)
@@ -1030,9 +1033,8 @@ class BackofficeController extends Controller
             $query->whereDate('transaction_date', $filterDate);
         } elseif ($filterMonth = $request->input('month')) {
             if (preg_match('/^\d{4}-\d{2}$/', (string) $filterMonth)) {
-                $mStart = Carbon::createFromFormat('Y-m', $filterMonth)->startOfMonth()->toDateString();
-                $mEnd = Carbon::createFromFormat('Y-m', $filterMonth)->endOfMonth()->toDateString();
-                $query->whereBetween('transaction_date', [$mStart, $mEnd]);
+                [$mStartCarbon, $mEndCarbon] = CashflowService::resolvePeriodBounds($filterMonth);
+                $query->whereBetween('transaction_date', [$mStartCarbon->toDateString(), $mEndCarbon->toDateString()]);
             }
         }
 

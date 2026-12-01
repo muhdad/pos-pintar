@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\EmployeeAttendance;
 use App\Models\EmployeePayroll;
 use App\Models\Order;
+use App\Services\Finance\CashflowService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -84,8 +85,8 @@ class PayrollService
     {
         $this->ensureMonthlyPayrolls($tenantId, $outletId, $periodMonth);
 
-        $periodStart = Carbon::createFromFormat('Y-m', $periodMonth)->startOfMonth();
-        $periodEnd = (clone $periodStart)->endOfMonth();
+        $periodDisplay = Carbon::createFromFormat('Y-m', $periodMonth);
+        [$periodStart, $periodEnd] = CashflowService::resolvePeriodBounds($periodMonth);
 
         // 1. Omset Kotor Bulan Ini
         $monthRevenue = (float) Order::where('tenant_id', $tenantId)
@@ -136,8 +137,8 @@ class PayrollService
 
         return [
             'period_month' => $periodMonth,
-            'period_label' => $periodStart->translatedFormat('F Y'),
-            'days_in_month' => $periodStart->daysInMonth,
+            'period_label' => $periodDisplay->translatedFormat('F Y'),
+            'days_in_month' => $periodDisplay->daysInMonth,
             'month_revenue' => $monthRevenue,
             'restock_expense' => $monthRestockExpense,
             'operational_expense' => $monthOperationalExpense,
@@ -169,9 +170,10 @@ class PayrollService
             );
 
             $dateObj = Carbon::parse($workDate);
-            $periodMonth = $dateObj->format('Y-m');
-            $monthStart = $dateObj->copy()->startOfMonth()->toDateString();
-            $monthEnd = $dateObj->copy()->endOfMonth()->toDateString();
+            $periodMonth = CashflowService::resolvePeriodMonthForDate($dateObj);
+            [$boundStart, $boundEnd] = CashflowService::resolvePeriodBounds($periodMonth);
+            $monthStart = $boundStart->toDateString();
+            $monthEnd = $boundEnd->toDateString();
 
             $payroll = EmployeePayroll::firstOrCreate(
                 [

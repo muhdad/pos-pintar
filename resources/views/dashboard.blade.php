@@ -106,8 +106,9 @@
         <!-- 2. Saldo Keseluruhan (Rekening Bank vs Cash di Kasir) & 5 Pilar Keuangan -->
         @php
             $canOwner = auth()->user()?->canViewOwnerSplit();
+            $periodLabel = $periodDisplay ?? $periodStart;
             $modalData = $accountCapitalSummary['modal'] ?? ['total' => $monthModalAwal ?? 0, 'today' => $todayModalAwal ?? 0, 'cash_drawer' => 0, 'bank_account' => 0, 'petty_cash' => 0, 'history' => collect()];
-            $balanceData = $accountCapitalSummary['balances'] ?? ['bank_account' => 0, 'cash_kasir' => 0, 'cash_drawer' => 0, 'petty_cash' => 0, 'total' => 0];
+            $balanceData = $accountCapitalSummary['balances'] ?? ['bank_account' => 0, 'bank_inflow_manual' => 0, 'bank_pos_sales' => 0, 'bank_outflow' => 0, 'cash_kasir' => 0, 'cash_drawer' => 0, 'petty_cash' => 0, 'cash_inflow_manual' => 0, 'cash_pos_sales' => 0, 'cash_outflow' => 0, 'total' => 0];
             $modalTotalAllTime = (float) ($modalData['total'] ?? 0);
             $monthNettNum = (float) ($monthNetRevenue ?? 0);
             $monthNettWithModal = $modalTotalAllTime + $monthNettNum;
@@ -118,16 +119,17 @@
         <!-- Saldo Keseluruhan per Akun (Rekening Bank & Cash di Kasir) -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div class="bg-white rounded-2xl border border-indigo-200/80 p-4 shadow-xs flex items-center justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-700 block">Saldo Rekening Bank</span>
                     <div class="mt-1 font-mono tabular-nums text-lg sm:text-xl font-bold {{ ($balanceData['bank_account'] ?? 0) >= 0 ? 'text-slate-900' : 'text-amber-700' }}">
                         Rp{{ number_format(max(0, $balanceData['bank_account'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <span class="text-[11px] text-slate-500 block mt-0.5">
+                    <span class="text-[10px] text-slate-500 block mt-0.5 leading-relaxed">
+                        Masuk Rp{{ number_format($balanceData['bank_inflow_manual'] ?? 0, 0, ',', '.') }}
+                        + QRIS Rp{{ number_format($balanceData['bank_pos_sales'] ?? 0, 0, ',', '.') }}
+                        &minus; Keluar Rp{{ number_format($balanceData['bank_outflow'] ?? 0, 0, ',', '.') }}
                         @if(($balanceData['bank_account'] ?? 0) < 0)
-                            Selisih keluar Rp{{ number_format(abs($balanceData['bank_account']), 0, ',', '.') }} &bull; klik + Isi Rekening
-                        @else
-                            Modal + QRIS/Transfer dikurangi keluar bank
+                            &bull; <strong class="text-amber-700">Kurang Rp{{ number_format(abs($balanceData['bank_account']), 0, ',', '.') }}</strong>
                         @endif
                     </span>
                 </div>
@@ -139,16 +141,17 @@
             </div>
 
             <div class="bg-white rounded-2xl border border-teal-200/80 p-4 shadow-xs flex items-center justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-teal-700 block">Saldo Cash di Kasir</span>
                     <div class="mt-1 font-mono tabular-nums text-lg sm:text-xl font-bold {{ ($balanceData['cash_kasir'] ?? 0) >= 0 ? 'text-slate-900' : 'text-amber-700' }}">
                         Rp{{ number_format(max(0, $balanceData['cash_kasir'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <span class="text-[11px] text-slate-500 block mt-0.5">
+                    <span class="text-[10px] text-slate-500 block mt-0.5 leading-relaxed">
+                        Masuk Rp{{ number_format($balanceData['cash_inflow_manual'] ?? 0, 0, ',', '.') }}
+                        + Tunai Rp{{ number_format($balanceData['cash_pos_sales'] ?? 0, 0, ',', '.') }}
+                        &minus; Keluar Rp{{ number_format($balanceData['cash_outflow'] ?? 0, 0, ',', '.') }}
                         @if(($balanceData['cash_kasir'] ?? 0) < 0)
-                            Selisih keluar Rp{{ number_format(abs($balanceData['cash_kasir']), 0, ',', '.') }} &bull; klik + Isi Cash
-                        @else
-                            Laci Kasir Rp{{ number_format(max(0, $balanceData['cash_drawer'] ?? 0), 0, ',', '.') }} &bull; Kas Kecil Rp{{ number_format(max(0, $balanceData['petty_cash'] ?? 0), 0, ',', '.') }}
+                            &bull; <strong class="text-amber-700">Kurang Rp{{ number_format(abs($balanceData['cash_kasir']), 0, ',', '.') }}</strong>
                         @endif
                     </span>
                 </div>
@@ -165,8 +168,8 @@
                     <div class="mt-1 font-mono tabular-nums text-lg sm:text-xl font-bold text-white">
                         Rp{{ number_format(max(0, $balanceData['total'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <span class="text-[11px] text-slate-300 block mt-0.5">
-                        Gabungan Rekening Bank + Cash di Kasir
+                    <span class="text-[10px] text-slate-300 block mt-0.5">
+                        Rekening Bank + Cash Kasir (mulai 30 Nov 2026)
                     </span>
                 </div>
                 <a href="{{ route('backoffice.cashflow.index') }}"
@@ -211,9 +214,9 @@
                         Rp{{ number_format($todayRevenue ?? 0, 0, ',', '.') }}
                     </div>
                     <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-                        <span>{{ $metrics['financial']['total_orders'] ?? 0 }} transaksi</span>
+                        <span>{{ $metrics['financial']['transactions'] ?? 0 }} transaksi</span>
                         <span>&bull;</span>
-                        <span>Tunai Rp{{ number_format($metrics['financial']['payment_breakdown']['CASH'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Tunai Rp{{ number_format($cashflowMetrics['omzet_hari_ini_cash'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
@@ -252,7 +255,7 @@
                         Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}
                     </div>
                     <span class="text-[11px] text-slate-500 mt-1 block">
-                        Gaji terhitung ({{ $periodStart->translatedFormat('M Y') }})
+                        Gaji terhitung ({{ $periodLabel->translatedFormat('M Y') }})
                     </span>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
@@ -293,7 +296,7 @@
             <!-- Ringkasan Periode untuk Role Non-Owner (Tanpa Split Pemilik / Nominal Gaji) -->
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Omset Periode ({{ $periodStart->translatedFormat('M Y') }})</span>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Omset Periode ({{ $periodLabel->translatedFormat('M Y') }})</span>
                     <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
                         Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}
                     </div>
@@ -317,7 +320,7 @@
                         Perhitungan Bagi Hasil (Modal Awal, Nett &amp; Gross &mdash; Tanpa H-1)
                     </h2>
                     <p class="text-[11px] text-slate-500 mt-0.5">
-                        Kas harian dihitung dari Modal Awal + Omset Hari Ini dikurangi Restock Hari Ini, Bayar Gaji, &amp; Operasional. Bagi hasil bulanan dihitung dari Nett {{ $periodStart->translatedFormat('F Y') }}.
+                        Kas harian dihitung dari Modal + Omset Hari Ini dikurangi Restock, Gaji, &amp; Operasional. Bagi hasil {{ $periodLabel->translatedFormat('F Y') }} ditarik mulai {{ $periodStart->translatedFormat('d M Y') }}.
                     </p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
@@ -381,12 +384,12 @@
                 <!-- Box B: Nett, Gross & Split Bulanan (Periode Terpilih) -->
                 <div class="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200/80 space-y-2.5 text-xs">
                     <div class="flex items-center justify-between font-bold text-emerald-900 border-b border-emerald-200/60 pb-2">
-                        <span>2. Nett, Gross &amp; Split ({{ $periodStart->translatedFormat('F Y') }})</span>
-                        <span class="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">Per Tanggal 1</span>
+                        <span>2. Nett, Gross &amp; Split ({{ $periodLabel->translatedFormat('F Y') }})</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">Mulai {{ $periodStart->format('d M') }}</span>
                     </div>
 
                     <div class="flex justify-between">
-                        <span class="text-slate-600">Omset Kotor / Gross ({{ $periodStart->translatedFormat('M Y') }}):</span>
+                        <span class="text-slate-600">Omset Kotor / Gross ({{ $periodLabel->translatedFormat('M Y') }}):</span>
                         <span class="font-mono font-bold text-slate-900">Rp{{ number_format($splitBillMonth['total_omset'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between text-rose-600">

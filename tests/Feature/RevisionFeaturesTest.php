@@ -420,7 +420,36 @@ class RevisionFeaturesTest extends TestCase
 
     public function test_dashboard_and_cashflow_use_modal_awal_and_nett_gross_without_h1_deduction(): void
     {
-        // 0. Suntik modal pada bulan sebelumnya (simulasi tgl 30/31 buat belanja tgl 1) lewat Rekening Bank
+        // -1. Data testing lama sebelum 30 Nov 2026 TIDAK boleh ikut tertarik ke Desember / Saldo Akun
+        $oldTestOrder = \App\Models\Order::create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'ORD-TEST-NOV20',
+            'status' => 'PAID',
+            'total_amount' => 5000000,
+            'discount_amount' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 5000000,
+        ]);
+        $oldTestOrder->created_at = \Carbon\Carbon::parse('2026-11-20 12:00:00');
+        $oldTestOrder->save();
+
+        \App\Models\Cashflow::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->owner->id,
+            'type' => 'INFLOW',
+            'category' => 'CAPITAL_IN',
+            'amount' => 2000000,
+            'source_account' => 'BANK_ACCOUNT',
+            'transaction_date' => '2026-11-20',
+            'description' => 'Data tes lama Nov 20',
+            'is_h_minus_one_deduction' => false,
+        ]);
+
+        // 0. Suntik modal pada 30 November 2026 (awal buku Desember) lewat Rekening Bank
         \App\Models\Cashflow::create([
             'tenant_id' => $this->tenant->id,
             'outlet_id' => $this->outlet->id,
@@ -429,7 +458,7 @@ class RevisionFeaturesTest extends TestCase
             'category' => 'CAPITAL_IN',
             'amount' => 1000000,
             'source_account' => 'BANK_ACCOUNT',
-            'transaction_date' => now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+            'transaction_date' => '2026-11-30',
             'description' => 'Suntik modal belanja untuk tgl 1',
             'is_h_minus_one_deduction' => false,
         ]);
@@ -510,8 +539,12 @@ class RevisionFeaturesTest extends TestCase
         $dashboardRes->assertSee('Bayar Gaji');
         $dashboardRes->assertSee('Nett &amp; Gross', false);
         $dashboardRes->assertSee('300.000');
+        $dashboardRes->assertSee('1 transaksi');
+        $dashboardRes->assertSee('Tunai Rp300.000');
         $dashboardRes->assertSee('120.000');
         $dashboardRes->assertSee('80.000');
+        $dashboardRes->assertDontSee('Data tes lama Nov 20');
+        $dashboardRes->assertDontSee('5.000.000');
         $dashboardRes->assertDontSee('-Rp120.000');
         $dashboardRes->assertDontSee('-Rp80.000');
         $dashboardRes->assertDontSee('Bagi Hasil Kemarin (H-1)');

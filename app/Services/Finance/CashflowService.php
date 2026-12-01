@@ -12,6 +12,49 @@ use Illuminate\Support\Facades\DB;
 
 class CashflowService
 {
+    public const LIVE_CUTOFF_DATE = '2026-11-30';
+
+    /**
+     * Tentukan periode bulan akuntansi untuk sebuah tanggal.
+     * Khusus pembukaan Desember 2026 dimulai sejak 30 November 2026.
+     */
+    public static function resolvePeriodMonthForDate(Carbon $date): string
+    {
+        if ($date->toDateString() === self::LIVE_CUTOFF_DATE) {
+            return '2026-12';
+        }
+
+        return $date->format('Y-m');
+    }
+
+    /**
+     * Tentukan rentang tanggal awal & akhir periode bulan.
+     * Khusus Desember 2026 menarik data mulai 30 November 2026 s/d 31 Desember 2026.
+     *
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    public static function resolvePeriodBounds(string $periodMonth): array
+    {
+        if ($periodMonth === '2026-12') {
+            return [
+                Carbon::parse('2026-11-30')->startOfDay(),
+                Carbon::parse('2026-12-31')->endOfDay(),
+            ];
+        }
+
+        if ($periodMonth === '2026-11') {
+            return [
+                Carbon::parse('2026-11-01')->startOfDay(),
+                Carbon::parse('2026-11-29')->endOfDay(),
+            ];
+        }
+
+        $start = Carbon::createFromFormat('Y-m', $periodMonth)->startOfMonth()->startOfDay();
+        $end = (clone $start)->endOfMonth()->endOfDay();
+
+        return [$start, $end];
+    }
+
     /**
      * Hitung ringkasan kas berbasis Modal Awal, Omset Hari Ini (Gross), Restock Hari Ini,
      * Bayar Gaji, dan Nett vs Gross serta distribusi persentase Pie Chart.
@@ -88,8 +131,9 @@ class CashflowService
         $netBalanceToday = $totalTodayInflow - $totalTodayOutflow;
         $rasioBelanjaHariIni = $totalTodayInflow > 0 ? round(($totalTodayOutflow / $totalTodayInflow) * 100, 1) : 0;
 
-        // 4. Akumulasi Bulan Berjalan (Mulai Tanggal 1 s/d Tanggal Terpilih)
-        $startOfMonth = (clone $today)->startOfMonth();
+        // 4. Akumulasi Bulan Berjalan (Khusus Desember 2026 dimulai sejak 30 Nov 2026)
+        $periodMonth = self::resolvePeriodMonthForDate($today);
+        [$startOfMonth] = self::resolvePeriodBounds($periodMonth);
         $monthRevenue = (float) Order::where('outlet_id', $outletId)
             ->whereBetween('created_at', [$startOfMonth->copy()->startOfDay(), $today->copy()->endOfDay()])
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
@@ -220,14 +264,18 @@ class CashflowService
 
     /**
      * Hitung Saldo Keseluruhan per Akun (Rekening Bank vs Cash di Kasir) serta
-     * Total Modal Keseluruhan lintas tanggal/bulan & riwayat sumber modalnya.
+     * Total Modal Keseluruhan mulai tanggal cutoff live (30 Nov 2026) agar transaksi tes lama tidak ikut tertarik.
      */
     public function getAccountAndCapitalSummary(string $outletId): array
     {
-        // 1. Total Modal Keseluruhan (All-Time agar suntik modal tgl 30/31 tetap tercatat di tgl 1)
+        $cutoffDateStr = self::LIVE_CUTOFF_DATE;
+        $cutoffStart = Carbon::parse($cutoffDateStr)->startOfDay();
+
+        // 1. Total Modal Keseluruhan sejak cutoff live (30 Nov 2026 dst.)
         $modalBase = Cashflow::where('outlet_id', $outletId)
             ->where('type', 'INFLOW')
-            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION']);
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->whereDate('transaction_date', '>=', $cutoffDateStr);
 
         $modalTotalAllTime = (float) (clone $modalBase)->sum('amount');
         $modalCashDrawer = (float) (clone $modalBase)->where('source_account', 'CASH_DRAWER')->sum('amount');
@@ -242,12 +290,14 @@ class CashflowService
             ->limit(15)
             ->get();
 
-        // 2. Total Penjualan POS All-Time (Tunai -> Laci Kasir, Non-Tunai/QRIS -> Rekening Bank)
+        // 2. Total Penjualan POS sejak cutoff live (Tunai -> Laci Kasir, Non-Tunai/QRIS -> Rekening Bank)
         $totalPosSales = (float) Order::where('outlet_id', $outletId)
+            ->where('created_at', '>=', $cutoffStart)
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->sum('final_amount');
 
         $bankOnlyPosSales = (float) Order::where('outlet_id', $outletId)
+            ->where('created_at', '>=', $cutoffStart)
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->whereHas('payments', fn ($q) => $q->where('method', '!=', 'CASH'))
             ->whereDoesntHave('payments', fn ($q) => $q->where('method', 'CASH'))
@@ -255,6 +305,7 @@ class CashflowService
 
         $mixedBankPosSales = 0.0;
         $mixedOrders = Order::where('outlet_id', $outletId)
+            ->where('created_at', '>=', $cutoffStart)
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->whereHas('payments', fn ($q) => $q->where('method', 'CASH'))
             ->whereHas('payments', fn ($q) => $q->where('method', '!=', 'CASH'))
@@ -269,30 +320,36 @@ class CashflowService
         $bankPosSales = $bankOnlyPosSales + $mixedBankPosSales;
         $cashPosSales = max(0.0, $totalPosSales - $bankPosSales);
 
-        // 3. Mutasi Cashflow All-Time per Akun Kas
+        // 3. Mutasi Cashflow per Akun Kas sejak cutoff live (30 Nov 2026)
         $inflowCashDrawer = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'INFLOW')
             ->where('source_account', 'CASH_DRAWER')
             ->sum('amount');
         $outflowCashDrawer = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'OUTFLOW')
             ->where('source_account', 'CASH_DRAWER')
             ->sum('amount');
 
         $inflowPettyCash = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'INFLOW')
             ->where('source_account', 'PETTY_CASH')
             ->sum('amount');
         $outflowPettyCash = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'OUTFLOW')
             ->where('source_account', 'PETTY_CASH')
             ->sum('amount');
 
         $inflowBank = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'INFLOW')
             ->where('source_account', 'BANK_ACCOUNT')
             ->sum('amount');
         $outflowBank = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->where('type', 'OUTFLOW')
             ->where('source_account', 'BANK_ACCOUNT')
             ->sum('amount');
@@ -304,6 +361,7 @@ class CashflowService
         $totalAllAccounts = $cashKasirBalance + $bankBalance;
 
         return [
+            'cutoff_date' => $cutoffDateStr,
             'modal' => [
                 'total' => $modalTotalAllTime,
                 'today' => $modalToday,
@@ -314,9 +372,15 @@ class CashflowService
             ],
             'balances' => [
                 'bank_account' => $bankBalance,
+                'bank_inflow_manual' => $inflowBank,
+                'bank_pos_sales' => $bankPosSales,
+                'bank_outflow' => $outflowBank,
                 'cash_kasir' => $cashKasirBalance,
                 'cash_drawer' => $cashDrawerBalance,
                 'petty_cash' => $pettyCashBalance,
+                'cash_inflow_manual' => $inflowCashDrawer + $inflowPettyCash,
+                'cash_pos_sales' => $cashPosSales,
+                'cash_outflow' => $outflowCashDrawer + $outflowPettyCash,
                 'total' => $totalAllAccounts,
                 'pos_cash_all_time' => $cashPosSales,
                 'pos_bank_all_time' => $bankPosSales,
