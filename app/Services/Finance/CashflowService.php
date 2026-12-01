@@ -219,6 +219,112 @@ class CashflowService
     }
 
     /**
+     * Hitung Saldo Keseluruhan per Akun (Rekening Bank vs Cash di Kasir) serta
+     * Total Modal Keseluruhan lintas tanggal/bulan & riwayat sumber modalnya.
+     */
+    public function getAccountAndCapitalSummary(string $outletId): array
+    {
+        // 1. Total Modal Keseluruhan (All-Time agar suntik modal tgl 30/31 tetap tercatat di tgl 1)
+        $modalBase = Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION']);
+
+        $modalTotalAllTime = (float) (clone $modalBase)->sum('amount');
+        $modalCashDrawer = (float) (clone $modalBase)->where('source_account', 'CASH_DRAWER')->sum('amount');
+        $modalBankAccount = (float) (clone $modalBase)->where('source_account', 'BANK_ACCOUNT')->sum('amount');
+        $modalPettyCash = (float) (clone $modalBase)->where('source_account', 'PETTY_CASH')->sum('amount');
+        $modalToday = (float) (clone $modalBase)->whereDate('transaction_date', Carbon::today()->toDateString())->sum('amount');
+
+        $modalHistory = (clone $modalBase)
+            ->with('user')
+            ->orderBy('transaction_date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->limit(15)
+            ->get();
+
+        // 2. Total Penjualan POS All-Time (Tunai -> Laci Kasir, Non-Tunai/QRIS -> Rekening Bank)
+        $totalPosSales = (float) Order::where('outlet_id', $outletId)
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
+            ->sum('final_amount');
+
+        $bankOnlyPosSales = (float) Order::where('outlet_id', $outletId)
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
+            ->whereHas('payments', fn ($q) => $q->where('method', '!=', 'CASH'))
+            ->whereDoesntHave('payments', fn ($q) => $q->where('method', 'CASH'))
+            ->sum('final_amount');
+
+        $mixedBankPosSales = 0.0;
+        $mixedOrders = Order::where('outlet_id', $outletId)
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
+            ->whereHas('payments', fn ($q) => $q->where('method', 'CASH'))
+            ->whereHas('payments', fn ($q) => $q->where('method', '!=', 'CASH'))
+            ->with('payments')
+            ->get();
+
+        foreach ($mixedOrders as $ord) {
+            $nonCashPortion = (float) $ord->payments->where('method', '!=', 'CASH')->sum('amount');
+            $mixedBankPosSales += min((float) $ord->final_amount, $nonCashPortion);
+        }
+
+        $bankPosSales = $bankOnlyPosSales + $mixedBankPosSales;
+        $cashPosSales = max(0.0, $totalPosSales - $bankPosSales);
+
+        // 3. Mutasi Cashflow All-Time per Akun Kas
+        $inflowCashDrawer = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'INFLOW')
+            ->where('source_account', 'CASH_DRAWER')
+            ->sum('amount');
+        $outflowCashDrawer = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'OUTFLOW')
+            ->where('source_account', 'CASH_DRAWER')
+            ->sum('amount');
+
+        $inflowPettyCash = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'INFLOW')
+            ->where('source_account', 'PETTY_CASH')
+            ->sum('amount');
+        $outflowPettyCash = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'OUTFLOW')
+            ->where('source_account', 'PETTY_CASH')
+            ->sum('amount');
+
+        $inflowBank = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'INFLOW')
+            ->where('source_account', 'BANK_ACCOUNT')
+            ->sum('amount');
+        $outflowBank = (float) Cashflow::where('outlet_id', $outletId)
+            ->where('type', 'OUTFLOW')
+            ->where('source_account', 'BANK_ACCOUNT')
+            ->sum('amount');
+
+        $cashDrawerBalance = ($inflowCashDrawer + $cashPosSales) - $outflowCashDrawer;
+        $pettyCashBalance = $inflowPettyCash - $outflowPettyCash;
+        $cashKasirBalance = $cashDrawerBalance + $pettyCashBalance;
+        $bankBalance = ($inflowBank + $bankPosSales) - $outflowBank;
+        $totalAllAccounts = $cashKasirBalance + $bankBalance;
+
+        return [
+            'modal' => [
+                'total' => $modalTotalAllTime,
+                'today' => $modalToday,
+                'cash_drawer' => $modalCashDrawer,
+                'bank_account' => $modalBankAccount,
+                'petty_cash' => $modalPettyCash,
+                'history' => $modalHistory,
+            ],
+            'balances' => [
+                'bank_account' => $bankBalance,
+                'cash_kasir' => $cashKasirBalance,
+                'cash_drawer' => $cashDrawerBalance,
+                'petty_cash' => $pettyCashBalance,
+                'total' => $totalAllAccounts,
+                'pos_cash_all_time' => $cashPosSales,
+                'pos_bank_all_time' => $bankPosSales,
+            ],
+        ];
+    }
+
+    /**
      * Catat Pengeluaran Kas (Outflow).
      */
     public function recordExpense(string $tenantId, string $outletId, ?int $userId, array $data): Cashflow

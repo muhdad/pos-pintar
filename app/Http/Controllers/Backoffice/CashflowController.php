@@ -63,6 +63,7 @@ class CashflowController extends Controller
                 ->sum('amount'),
         ];
         $ledgerSummary['net_balance'] = $ledgerSummary['total_inflow'] - $ledgerSummary['total_outflow'];
+        $accountCapitalSummary = $this->cashflowService->getAccountAndCapitalSummary($outlet->id);
 
         return view('backoffice.cashflow.index', compact(
             'tenant',
@@ -72,7 +73,8 @@ class CashflowController extends Controller
             'selectedDate',
             'selectedMonth',
             'filters',
-            'ledgerSummary'
+            'ledgerSummary',
+            'accountCapitalSummary'
         ));
     }
 
@@ -167,13 +169,17 @@ class CashflowController extends Controller
     /**
      * Hapus Catatan Mutasi Kas.
      */
-    public function destroy(Cashflow $cashflow): RedirectResponse
+    public function destroy(Request $request, Cashflow $cashflow): RedirectResponse
     {
         $desc = $cashflow->description;
         $amount = $cashflow->amount;
         $cashflow->delete();
 
-        return redirect()->route('backoffice.cashflow.index')
+        $targetRoute = $request->input('redirect_to') === 'dashboard'
+            ? 'dashboard'
+            : 'backoffice.cashflow.index';
+
+        return redirect()->route($targetRoute)
             ->with('status', "Catatan mutasi '{$desc}' (Rp " . number_format($amount, 0, ',', '.') . ') berhasil dihapus.');
     }
 

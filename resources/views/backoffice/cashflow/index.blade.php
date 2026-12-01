@@ -6,6 +6,15 @@
         incomeModalOpen: false,
         receiptPreviewModal: false,
         previewImageUrl: '',
+        incomeCategory: 'CAPITAL_IN',
+        incomeAccount: 'CASH_DRAWER',
+        incomeDesc: '',
+        openIncomeModal(account = 'CASH_DRAWER', category = 'CAPITAL_IN', desc = '') {
+            this.incomeAccount = account;
+            this.incomeCategory = category;
+            this.incomeDesc = desc;
+            this.incomeModalOpen = true;
+        },
         openReceiptPreview(url) {
             this.previewImageUrl = url;
             this.receiptPreviewModal = true;
@@ -50,7 +59,7 @@
                 </form>
 
                 <button type="button"
-                        @click="incomeModalOpen = true"
+                        @click="openIncomeModal('CASH_DRAWER', 'CAPITAL_IN', '')"
                         class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-sm hover:shadow transition flex items-center gap-1.5 active:translate-y-px">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
@@ -87,23 +96,91 @@
             </div>
         </div>
 
+        @php
+            $cfModal = $accountCapitalSummary['modal'] ?? ['total' => $metrics['month_modal_awal'] ?? 0, 'today' => $metrics['today_modal_awal'] ?? 0, 'cash_drawer' => 0, 'bank_account' => 0, 'petty_cash' => 0];
+            $cfBalances = $accountCapitalSummary['balances'] ?? ['bank_account' => 0, 'cash_kasir' => 0, 'cash_drawer' => 0, 'petty_cash' => 0, 'total' => 0];
+            $cfModalAllTime = (float) ($cfModal['total'] ?? 0);
+            $cfNettTodayNum = (float) ($metrics['nett_today'] ?? 0);
+            $cfNettWithModalToday = $cfModalAllTime + $cfNettTodayNum;
+            $cfMonthNettNum = (float) ($metrics['month_nett'] ?? 0);
+            $cfMonthNettWithModal = $cfModalAllTime + $cfMonthNettNum;
+        @endphp
+
+        <!-- SECTION 0: SALDO KESELURUHAN REKENING BANK & CASH DI KASIR -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div class="bg-white rounded-2xl border border-indigo-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-700 block">Saldo Rekening Bank</span>
+                    <div class="mt-1 font-mono text-xl font-bold text-stone-900">
+                        Rp {{ number_format(max(0, $cfBalances['bank_account'] ?? 0), 0, ',', '.') }}
+                    </div>
+                    <p class="text-[11px] text-stone-500 mt-0.5">
+                        @if(($cfBalances['bank_account'] ?? 0) < 0)
+                            Selisih keluar Rp {{ number_format(abs($cfBalances['bank_account']), 0, ',', '.') }} &bull; klik + Isi Rekening
+                        @else
+                            Modal + QRIS/Transfer dikurangi keluar bank
+                        @endif
+                    </p>
+                </div>
+                <button type="button"
+                        @click="openIncomeModal('BANK_ACCOUNT', 'OTHER_INCOME', 'Saldo / topup rekening bank')"
+                        class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold shrink-0 transition">
+                    + Isi Rekening
+                </button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-teal-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-teal-700 block">Saldo Cash di Kasir</span>
+                    <div class="mt-1 font-mono text-xl font-bold text-stone-900">
+                        Rp {{ number_format(max(0, $cfBalances['cash_kasir'] ?? 0), 0, ',', '.') }}
+                    </div>
+                    <p class="text-[11px] text-stone-500 mt-0.5">
+                        @if(($cfBalances['cash_kasir'] ?? 0) < 0)
+                            Selisih keluar Rp {{ number_format(abs($cfBalances['cash_kasir']), 0, ',', '.') }} &bull; klik + Isi Cash
+                        @else
+                            Laci Kasir Rp {{ number_format(max(0, $cfBalances['cash_drawer'] ?? 0), 0, ',', '.') }} &bull; Kas Kecil Rp {{ number_format(max(0, $cfBalances['petty_cash'] ?? 0), 0, ',', '.') }}
+                        @endif
+                    </p>
+                </div>
+                <button type="button"
+                        @click="openIncomeModal('CASH_DRAWER', 'OTHER_INCOME', 'Saldo awal / tambah cash kasir')"
+                        class="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-bold shrink-0 transition">
+                    + Isi Cash
+                </button>
+            </div>
+
+            <div class="bg-stone-900 text-white rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-300 block">Total Saldo Keseluruhan</span>
+                    <div class="mt-1 font-mono text-xl font-bold text-white">
+                        Rp {{ number_format(max(0, $cfBalances['total'] ?? 0), 0, ',', '.') }}
+                    </div>
+                    <p class="text-[11px] text-stone-300 mt-0.5">Gabungan Rekening Bank + Cash di Kasir</p>
+                </div>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white/10 text-emerald-200">Real-Time</span>
+            </div>
+        </div>
+
         <!-- SECTION 1: 5 PILAR KEUANGAN HARIAN & BULANAN -->
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
-            <!-- 1. Modal Awal -->
+            <!-- 1. Modal Keseluruhan -->
             <div class="bg-white rounded-2xl border border-sky-200/80 p-4 shadow-sm flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between mb-2">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Modal Awal</span>
-                        <button type="button" @click="incomeModalOpen = true" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 transition">+ Modal</button>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Modal Keseluruhan</span>
+                        <button type="button" @click="openIncomeModal('CASH_DRAWER', 'CAPITAL_IN', 'Suntik modal belanja')" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 transition">+ Modal</button>
                     </div>
                     <div class="font-mono text-2xl font-bold text-stone-900">
-                        Rp {{ number_format($metrics['today_modal_awal'] ?? 0, 0, ',', '.') }}
+                        Rp {{ number_format($cfModalAllTime, 0, ',', '.') }}
                     </div>
-                    <p class="text-[11px] text-stone-500 mt-1">Setoran modal tanggal {{ $metrics['today_date'] }}</p>
+                    <p class="text-[11px] text-stone-500 mt-1">
+                        Rekening Rp {{ number_format($cfModal['bank_account'] ?? 0, 0, ',', '.') }} &bull; Kasir Rp {{ number_format(($cfModal['cash_drawer'] ?? 0) + ($cfModal['petty_cash'] ?? 0), 0, ',', '.') }}
+                    </p>
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px]">
-                    <span class="text-stone-500">Modal Bulan Ini:</span>
-                    <span class="font-mono font-bold text-sky-700">Rp {{ number_format($metrics['month_modal_awal'] ?? 0, 0, ',', '.') }}</span>
+                    <span class="text-stone-500">Modal Tgl {{ $metrics['today_date'] }}:</span>
+                    <span class="font-mono font-bold text-sky-700">Rp {{ number_format($metrics['today_modal_awal'] ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
@@ -135,13 +212,13 @@
                         <a href="{{ route('backoffice.restock') }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition">+ Nota</a>
                     </div>
                     <div class="font-mono text-2xl font-bold text-rose-600">
-                        -Rp {{ number_format($metrics['today_restock'] ?? 0, 0, ',', '.') }}
+                        Rp {{ number_format($metrics['today_restock'] ?? 0, 0, ',', '.') }}
                     </div>
                     <p class="text-[11px] text-stone-500 mt-1">Belanja bahan dapur hari terpilih</p>
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px]">
                     <span class="text-stone-500">Restock Bulan Ini:</span>
-                    <span class="font-mono font-bold text-rose-600">-Rp {{ number_format($metrics['month_restock'] ?? 0, 0, ',', '.') }}</span>
+                    <span class="font-mono font-bold text-rose-600">Rp {{ number_format($metrics['month_restock'] ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
@@ -153,13 +230,13 @@
                         <a href="{{ route('backoffice.employees.index') }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 transition">Gaji Staf</a>
                     </div>
                     <div class="font-mono text-2xl font-bold text-amber-700">
-                        -Rp {{ number_format($metrics['today_salary'] ?? 0, 0, ',', '.') }}
+                        Rp {{ number_format($metrics['today_salary'] ?? 0, 0, ',', '.') }}
                     </div>
                     <p class="text-[11px] text-stone-500 mt-1">Pembayaran gaji tercatat hari ini</p>
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px]">
                     <span class="text-stone-500">Bayar Gaji Bulan Ini:</span>
-                    <span class="font-mono font-bold text-amber-700">-Rp {{ number_format($metrics['month_salary'] ?? 0, 0, ',', '.') }}</span>
+                    <span class="font-mono font-bold text-amber-700">Rp {{ number_format($metrics['month_salary'] ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
@@ -170,16 +247,25 @@
                         <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Nett &amp; Gross</span>
                         <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white text-emerald-700 border border-emerald-200">Bersih</span>
                     </div>
-                    <div class="font-mono text-2xl font-bold {{ ($metrics['nett_today'] ?? 0) >= 0 ? 'text-emerald-800' : 'text-rose-700' }}">
-                        Rp {{ number_format($metrics['nett_today'] ?? 0, 0, ',', '.') }}
-                    </div>
-                    <p class="text-[11px] text-emerald-900/75 mt-1">
-                        Nett Hari Ini (Gross Rp {{ number_format($metrics['gross_today'] ?? 0, 0, ',', '.') }})
-                    </p>
+                    @if($cfNettTodayNum >= 0)
+                        <div class="font-mono text-2xl font-bold text-emerald-800">
+                            Rp {{ number_format($cfNettTodayNum, 0, ',', '.') }}
+                        </div>
+                        <p class="text-[11px] text-emerald-900/75 mt-1">
+                            Nett Hari Ini (Gross Rp {{ number_format($metrics['gross_today'] ?? 0, 0, ',', '.') }})
+                        </p>
+                    @else
+                        <div class="font-mono text-2xl font-bold text-emerald-800">
+                            Rp {{ number_format(max(0, $cfNettWithModalToday), 0, ',', '.') }}
+                        </div>
+                        <p class="text-[11px] text-emerald-900/75 mt-1">
+                            Sisa Dana (+Modal) &bull; Gross Rp {{ number_format($metrics['gross_today'] ?? 0, 0, ',', '.') }}
+                        </p>
+                    @endif
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-emerald-200/70 flex items-center justify-between text-[11px]">
-                    <span class="text-emerald-900/70 font-medium">Sisa Kas (Modal + Nett):</span>
-                    <span class="font-mono font-bold text-emerald-800">Rp {{ number_format($metrics['net_balance_today'] ?? 0, 0, ',', '.') }}</span>
+                    <span class="text-emerald-900/70 font-medium">Laba Bersih Hari Ini:</span>
+                    <span class="font-mono font-bold text-emerald-800">Rp {{ number_format(max(0, $cfNettTodayNum), 0, ',', '.') }}</span>
                 </div>
             </div>
         </div>
@@ -266,40 +352,40 @@
                 <div class="p-4 rounded-xl bg-stone-50/80 border border-stone-200/80 space-y-2.5 text-xs">
                     <div class="flex items-center justify-between pb-2 border-b border-stone-200/70">
                         <span class="font-bold text-stone-900">Perhitungan Kas Hari Ini</span>
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800">Modal Awal + Nett</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800">Modal + Nett</span>
                     </div>
                     <div class="flex justify-between">
-                        <span class="text-stone-600">Modal Awal Hari Ini</span>
-                        <span class="font-mono font-bold text-sky-700">+Rp {{ number_format($metrics['today_modal_awal'] ?? 0, 0, ',', '.') }}</span>
+                        <span class="text-stone-600">Modal Keseluruhan</span>
+                        <span class="font-mono font-bold text-sky-700">Rp {{ number_format($cfModalAllTime, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-stone-600">Omset Hari Ini (Gross)</span>
-                        <span class="font-mono font-bold text-emerald-700">+Rp {{ number_format($metrics['omzet_hari_ini'] ?? 0, 0, ',', '.') }}</span>
+                        <span class="font-mono font-bold text-emerald-700">Rp {{ number_format($metrics['omzet_hari_ini'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @if(($metrics['today_other_manual_income'] ?? 0) > 0)
                     <div class="flex justify-between">
                         <span class="text-stone-600">Pemasukan Manual Lain</span>
-                        <span class="font-mono font-bold text-emerald-700">+Rp {{ number_format($metrics['today_other_manual_income'] ?? 0, 0, ',', '.') }}</span>
+                        <span class="font-mono font-bold text-emerald-700">Rp {{ number_format($metrics['today_other_manual_income'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @endif
                     <div class="flex justify-between text-rose-600">
-                        <span>(-) Restock Hari Ini</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format($metrics['today_restock'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Pengeluaran Restock Hari Ini</span>
+                        <span class="font-mono font-bold">Rp {{ number_format($metrics['today_restock'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between text-amber-700">
-                        <span>(-) Bayar Gaji Hari Ini</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format($metrics['today_salary'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Bayar Gaji Hari Ini</span>
+                        <span class="font-mono font-bold">Rp {{ number_format($metrics['today_salary'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @if((($metrics['today_operational'] ?? 0) + ($metrics['today_other_expense'] ?? 0)) > 0)
                     <div class="flex justify-between text-rose-600">
-                        <span>(-) Operasional &amp; Lainnya</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format(($metrics['today_operational'] ?? 0) + ($metrics['today_other_expense'] ?? 0), 0, ',', '.') }}</span>
+                        <span>Operasional &amp; Lainnya</span>
+                        <span class="font-mono font-bold">Rp {{ number_format(($metrics['today_operational'] ?? 0) + ($metrics['today_other_expense'] ?? 0), 0, ',', '.') }}</span>
                     </div>
                     @endif
                     <div class="pt-2 border-t border-stone-200 flex justify-between font-bold text-stone-900">
-                        <span>Sisa Kas Tersedia Hari Ini</span>
-                        <span class="font-mono {{ ($metrics['net_balance_today'] ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
-                            Rp {{ number_format($metrics['net_balance_today'] ?? 0, 0, ',', '.') }}
+                        <span>Sisa Kas Tersedia (+Modal)</span>
+                        <span class="font-mono text-emerald-700">
+                            Rp {{ number_format(max(0, $cfNettWithModalToday), 0, ',', '.') }}
                         </span>
                     </div>
                 </div>
@@ -311,36 +397,36 @@
                         <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">Bulan Berjalan</span>
                     </div>
                     <div class="flex justify-between">
-                        <span class="text-stone-600">Total Modal Awal Bulan Ini</span>
-                        <span class="font-mono font-bold text-sky-700">+Rp {{ number_format($metrics['month_modal_awal'] ?? 0, 0, ',', '.') }}</span>
+                        <span class="text-stone-600">Total Modal Keseluruhan</span>
+                        <span class="font-mono font-bold text-sky-700">Rp {{ number_format($cfModalAllTime, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-stone-600">Total Omset Kotor (Gross)</span>
                         <span class="font-mono font-bold text-stone-900">Rp {{ number_format($metrics['month_revenue'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between text-rose-600">
-                        <span>(-) Total Restock Bulan Ini</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format($metrics['month_restock'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Total Restock Bulan Ini</span>
+                        <span class="font-mono font-bold">Rp {{ number_format($metrics['month_restock'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between text-amber-700">
-                        <span>(-) Total Bayar Gaji Bulan Ini</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format($metrics['month_salary'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Total Bayar Gaji Bulan Ini</span>
+                        <span class="font-mono font-bold">Rp {{ number_format($metrics['month_salary'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @if(($metrics['month_operational_other'] ?? 0) > 0)
                     <div class="flex justify-between text-rose-600">
-                        <span>(-) Operasional Lainnya</span>
-                        <span class="font-mono font-bold">-Rp {{ number_format($metrics['month_operational_other'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Operasional Lainnya</span>
+                        <span class="font-mono font-bold">Rp {{ number_format($metrics['month_operational_other'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @endif
                     <div class="pt-2 border-t border-emerald-200 flex justify-between font-bold text-emerald-950">
-                        <span>Nett (Gross - Pengeluaran):</span>
-                        <span class="font-mono {{ ($metrics['month_nett'] ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
-                            Rp {{ number_format($metrics['month_nett'] ?? 0, 0, ',', '.') }}
+                        <span>Laba Usaha (Gross - Keluar):</span>
+                        <span class="font-mono text-emerald-700">
+                            Rp {{ number_format(max(0, $cfMonthNettNum), 0, ',', '.') }}
                         </span>
                     </div>
                     <div class="flex justify-between text-[11px] font-semibold text-emerald-800">
-                        <span>Saldo Kas MTD (Modal + Nett):</span>
-                        <span class="font-mono">Rp {{ number_format($metrics['retained_monthly_fund'] ?? 0, 0, ',', '.') }}</span>
+                        <span>Total Dana Tersedia (Modal + Nett):</span>
+                        <span class="font-mono">Rp {{ number_format(max(0, $cfMonthNettWithModal), 0, ',', '.') }}</span>
                     </div>
                 </div>
             </div>
@@ -630,10 +716,10 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-stone-700 mb-1">Kategori Pemasukan <span class="text-emerald-500">*</span></label>
-                            <select name="category" required class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 w-full text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white">
-                                <option value="CAPITAL_IN">Modal Awal / Setoran Modal</option>
-                                <option value="SALES_CASH">Setoran Tunai Manual</option>
-                                <option value="OTHER_INCOME">Pendapatan Lain-lain</option>
+                            <select name="category" x-model="incomeCategory" required class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 w-full text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white">
+                                <option value="CAPITAL_IN">Modal Awal / Suntik Modal</option>
+                                <option value="SALES_CASH">Saldo Awal / Setoran Tunai</option>
+                                <option value="OTHER_INCOME">Topup / Saldo Rekening / Lainnya</option>
                             </select>
                         </div>
                         <div>
@@ -651,8 +737,8 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-stone-700 mb-1">Masuk ke Rekening/Kas <span class="text-emerald-500">*</span></label>
-                            <select name="source_account" required class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 w-full text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white">
-                                <option value="CASH_DRAWER">Laci Kasir (Cash Drawer)</option>
+                            <select name="source_account" x-model="incomeAccount" required class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 w-full text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white">
+                                <option value="CASH_DRAWER">Laci Kasir (Cash di Kasir)</option>
                                 <option value="PETTY_CASH">Petty Cash Kasir</option>
                                 <option value="BANK_ACCOUNT">Rekening Bank</option>
                             </select>
@@ -671,7 +757,8 @@
                         <label class="block font-bold text-stone-700 mb-1">Keterangan <span class="text-emerald-500">*</span></label>
                         <input type="text"
                                name="description"
-                               placeholder="Contoh: Modal awal operasional hari ini"
+                               x-model="incomeDesc"
+                               placeholder="Contoh: Suntik modal belanja untuk tgl 1"
                                required
                                class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 w-full text-xs focus:ring-1 focus:ring-emerald-500 focus:bg-white">
                     </div>

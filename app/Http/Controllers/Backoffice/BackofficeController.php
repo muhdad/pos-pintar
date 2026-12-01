@@ -19,6 +19,7 @@ use App\Services\Ai\AiConsultantService;
 use App\Services\Ai\BusinessDataAggregator;
 use App\Services\Ai\ReceiptOcrService;
 use App\Services\Export\ExcelExportService;
+use App\Services\Finance\CashflowService;
 use App\Services\Hr\PayrollService;
 use App\Services\Inventory\RestockService;
 use App\Services\Pos\InventoryDeductionService;
@@ -45,7 +46,7 @@ class BackofficeController extends Controller
     /**
      * Dashboard Utama Backoffice & Ringkasan Metrik Harian.
      */
-    public function dashboard(Request $request): View
+    public function dashboard(Request $request, CashflowService $cashflowService): View
     {
         $user = $request->user();
         $tenant = $user?->tenant ?? Tenant::first();
@@ -216,6 +217,9 @@ class BackofficeController extends Controller
             'gross_share_investor' => round($monthRevenue * 0.5),
         ];
 
+        // Saldo Keseluruhan per Akun (Rekening Bank vs Cash Kasir) & Modal Keseluruhan lintas bulan
+        $accountCapitalSummary = $cashflowService->getAccountAndCapitalSummary($outlet->id);
+
         // 5 Pengeluaran Restock Terakhir pada periode bulan terpilih
         $recentRestocks = Cashflow::where('outlet_id', $outlet->id)
             ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
@@ -264,6 +268,7 @@ class BackofficeController extends Controller
             'monthGrossProfit',
             'monthProfitMarginPct',
             'splitBillMonth',
+            'accountCapitalSummary',
             'recentRestocks'
         ));
     }

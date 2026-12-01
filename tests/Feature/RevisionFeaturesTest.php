@@ -420,7 +420,21 @@ class RevisionFeaturesTest extends TestCase
 
     public function test_dashboard_and_cashflow_use_modal_awal_and_nett_gross_without_h1_deduction(): void
     {
-        // 1. Owner mencatat Modal Awal langsung dari modal Dashboard
+        // 0. Suntik modal pada bulan sebelumnya (simulasi tgl 30/31 buat belanja tgl 1) lewat Rekening Bank
+        \App\Models\Cashflow::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->owner->id,
+            'type' => 'INFLOW',
+            'category' => 'CAPITAL_IN',
+            'amount' => 1000000,
+            'source_account' => 'BANK_ACCOUNT',
+            'transaction_date' => now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+            'description' => 'Suntik modal belanja untuk tgl 1',
+            'is_h_minus_one_deduction' => false,
+        ]);
+
+        // 1. Owner mencatat Modal Awal hari ini langsung dari modal Dashboard ke Laci Kasir
         $this->actingAs($this->owner)
             ->post('/backoffice/cashflow/income', [
                 'category' => 'CAPITAL_IN',
@@ -439,7 +453,7 @@ class RevisionFeaturesTest extends TestCase
             'amount' => 500000,
         ]);
 
-        // 2. Buat Order hari ini (Gross Rp 300.000), Restock hari ini (Rp 120.000), dan Bayar Gaji hari ini (Rp 80.000)
+        // 2. Buat Order tunai hari ini (Gross Rp 300.000), Restock hari ini (Rp 120.000), dan Bayar Gaji hari ini (Rp 80.000)
         \App\Models\Order::create([
             'id' => (string) \Illuminate\Support\Str::uuid(),
             'tenant_id' => $this->tenant->id,
@@ -479,32 +493,41 @@ class RevisionFeaturesTest extends TestCase
             'is_h_minus_one_deduction' => false,
         ]);
 
-        // 3. Verifikasi Dashboard menampilkan 5 pilar & menghapus H-1
+        // 3. Verifikasi Dashboard menampilkan Saldo Rekening & Cash Kasir, Modal Keseluruhan lintas bulan, 5 pilar & tanpa tanda minus
         $dashboardRes = $this->actingAs($this->owner)->get('/dashboard');
         $dashboardRes->assertOk();
-        $dashboardRes->assertSee('Modal Awal');
+        $dashboardRes->assertSee('Saldo Rekening Bank');
+        $dashboardRes->assertSee('Saldo Cash di Kasir');
+        $dashboardRes->assertSee('Total Saldo Keseluruhan');
+        $dashboardRes->assertSee('Modal Keseluruhan');
+        $dashboardRes->assertSee('Suntik modal belanja untuk tgl 1');
+        $dashboardRes->assertSee('1.500.000'); // Total Modal Keseluruhan (1jt tgl 30/31 + 500rb hari ini)
+        $dashboardRes->assertSee('1.000.000'); // Saldo Rekening Bank
+        $dashboardRes->assertSee('600.000'); // Saldo Cash di Kasir (500rb modal + 300rb cash - 120rb - 80rb)
+        $dashboardRes->assertSee('1.600.000'); // Total Saldo Keseluruhan (1jt + 600rb)
         $dashboardRes->assertSee('Omset Hari Ini');
         $dashboardRes->assertSee('Restock Hari Ini');
         $dashboardRes->assertSee('Bayar Gaji');
         $dashboardRes->assertSee('Nett &amp; Gross', false);
-        $dashboardRes->assertSee('500.000');
         $dashboardRes->assertSee('300.000');
         $dashboardRes->assertSee('120.000');
         $dashboardRes->assertSee('80.000');
-        $dashboardRes->assertSee('100.000'); // Nett hari ini: 300rb - 120rb - 80rb
-        $dashboardRes->assertSee('600.000'); // Sisa kas (Modal Awal 500rb + Nett 100rb)
+        $dashboardRes->assertDontSee('-Rp120.000');
+        $dashboardRes->assertDontSee('-Rp80.000');
         $dashboardRes->assertDontSee('Bagi Hasil Kemarin (H-1)');
         $dashboardRes->assertDontSee('Omset Kemarin (H-1)');
 
-        // 4. Verifikasi Arus Kas (Cashflow) memakai Modal Awal & Nett/Gross tanpa kolom Potong H-1
+        // 4. Verifikasi Arus Kas (Cashflow) memakai Saldo Rekening/Cash, Modal Keseluruhan & Nett/Gross tanpa H-1
         $cashflowRes = $this->actingAs($this->owner)->get('/backoffice/cashflow');
         $cashflowRes->assertOk();
-        $cashflowRes->assertSee('Modal Awal');
+        $cashflowRes->assertSee('Saldo Rekening Bank');
+        $cashflowRes->assertSee('Saldo Cash di Kasir');
+        $cashflowRes->assertSee('Modal Keseluruhan');
+        $cashflowRes->assertSee('1.500.000');
+        $cashflowRes->assertSee('1.600.000');
         $cashflowRes->assertSee('Omset Hari Ini');
-        $cashflowRes->assertSee('Restock Hari Ini');
-        $cashflowRes->assertSee('Bayar Gaji');
+        $cashflowRes->assertSeeInOrder(['Restock Hari Ini', 'Rp 120.000', 'Bayar Gaji', 'Rp 80.000']);
         $cashflowRes->assertSee('Nett &amp; Gross', false);
-        $cashflowRes->assertSee('600.000');
         $cashflowRes->assertDontSee('Potong H-1?');
         $cashflowRes->assertDontSee('Sisa Kas Omzet H-1');
     }
