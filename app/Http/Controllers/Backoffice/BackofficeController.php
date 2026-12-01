@@ -111,21 +111,50 @@ class BackofficeController extends Controller
             }
         }
 
-        // Omset Kemarin (H-1)
-        $yesterday = Carbon::yesterday();
-        $yesterdayStr = $yesterday->toDateString();
-        $yesterdayOrders = Order::where('tenant_id', $tenant->id)
-            ->whereDate('created_at', $yesterdayStr)
-            ->whereIn('status', ['PAID', 'paid'])
-            ->get();
-        $yesterdayRevenue = (float) $yesterdayOrders->sum('final_amount');
-        $yesterdayOrdersCount = $yesterdayOrders->count();
-
+        // 1. Ringkasan Hari Ini (Modal Awal, Omset Hari Ini / Gross, Restock Hari Ini, Bayar Gaji, Nett)
+        $todayStr = Carbon::today()->toDateString();
         $todayRevenue = (float) ($metrics['financial']['total_revenue'] ?? 0);
-        $diffYesterday = $todayRevenue - $yesterdayRevenue;
-        $pctYesterday = $yesterdayRevenue > 0 ? round(($diffYesterday / $yesterdayRevenue) * 100, 1) : ($todayRevenue > 0 ? 100.0 : 0.0);
 
-        // Omset Bulan Terpilih (Mulai Tanggal 1 s/d Akhir Bulan)
+        $todayModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
+
+        $todayRestockExpense = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->sum('amount');
+
+        $todaySalaryExpense = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'SALARY')
+            ->sum('amount');
+
+        $todayOtherExpense = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'OUTFLOW')
+            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY'])
+            ->sum('amount');
+
+        $todayTotalOutflow = $todayRestockExpense + $todaySalaryExpense + $todayOtherExpense;
+        $todayNetRevenue = $todayRevenue - $todayTotalOutflow;
+        $todayCashBalance = $todayModalAwal + $todayNetRevenue;
+
+        $todaySummary = [
+            'modal_awal' => $todayModalAwal,
+            'gross' => $todayRevenue,
+            'restock' => $todayRestockExpense,
+            'salary' => $todaySalaryExpense,
+            'other_expense' => $todayOtherExpense,
+            'total_outflow' => $todayTotalOutflow,
+            'nett' => $todayNetRevenue,
+            'cash_balance' => $todayCashBalance,
+        ];
+
+        // 2. Omset & Modal Bulan Terpilih (Mulai Tanggal 1 s/d Akhir Bulan)
         $startOfMonth = $periodStart->copy()->startOfDay();
         $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : $periodEnd->copy()->endOfDay();
         $monthOrders = Order::where('tenant_id', $tenant->id)
@@ -137,6 +166,12 @@ class BackofficeController extends Controller
         $daysInMonthPassed = $isCurrentMonth ? max(1, (int) Carbon::now()->day) : $periodStart->daysInMonth;
         $avgDailyRevenue = round($monthRevenue / $daysInMonthPassed);
 
+        $monthModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
+
         // Ringkasan Keuangan Bulanan & Gaji Karyawan dari PayrollService (Bebas Double-Count)
         $currentMonthKey = $selectedMonth;
         $monthlyPayrollSummary = $this->payrollService->getMonthlyFinancialSummary($tenant->id, $outlet->id, $currentMonthKey);
@@ -144,8 +179,11 @@ class BackofficeController extends Controller
         $monthRestockExpense = $monthlyPayrollSummary['restock_expense'];
         $monthOperationalExpense = $monthlyPayrollSummary['operational_expense'];
         $monthEmployeePayroll = $monthlyPayrollSummary['employee_payroll'];
+        $monthPayrollPaid = $monthlyPayrollSummary['paid_payroll'] ?? 0;
+        $monthPayrollUnpaid = $monthlyPayrollSummary['unpaid_payroll'] ?? 0;
         $monthTotalExpense = $monthlyPayrollSummary['total_expense'];
         $monthNetRevenue = $monthlyPayrollSummary['net_profit'];
+        $monthCashBalance = $monthModalAwal + $monthNetRevenue;
 
         // Estimasi COGS & Laba Kotor Bulan Ini
         $monthOrderIds = $monthOrders->pluck('id');
@@ -156,37 +194,24 @@ class BackofficeController extends Controller
         $monthGrossProfit = $monthRevenue - $monthCogs;
         $monthProfitMarginPct = $monthRevenue > 0 ? round(($monthGrossProfit / $monthRevenue) * 100, 1) : 0;
 
-        // Belanja Restock Kemarin H-1
-        $yesterdayRestockExpense = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereDate('transaction_date', $yesterdayStr)
-            ->where('type', 'OUTFLOW')
-            ->where('category', 'RESTOCK_PURCHASE')
-            ->sum('amount');
-        $yesterdayNetRevenue = $yesterdayRevenue - $yesterdayRestockExpense;
-
         // Split Bill / Bagi Hasil (Default 50% Pengelola : 50% Pemodal)
-        $splitBillYesterday = [
-            'total_omset' => $yesterdayRevenue,
-            'restock_expense' => $yesterdayRestockExpense,
-            'net_revenue' => $yesterdayNetRevenue,
-            'share_pengelola' => round(max(0, $yesterdayNetRevenue) * 0.5),
-            'share_investor' => round(max(0, $yesterdayNetRevenue) * 0.5),
-            'gross_share_pengelola' => round($yesterdayRevenue * 0.5),
-            'gross_share_investor' => round($yesterdayRevenue * 0.5),
-        ];
         $splitBillMonth = [
+            'modal_awal' => $monthModalAwal,
             'total_omset' => $monthRevenue,
             'restock_expense' => $monthRestockExpense,
             'operational_expense' => $monthOperationalExpense,
             'employee_payroll' => $monthEmployeePayroll,
+            'payroll_paid' => $monthPayrollPaid,
+            'payroll_unpaid' => $monthPayrollUnpaid,
             'total_expense' => $monthTotalExpense,
             'net_revenue' => $monthNetRevenue,
+            'cash_balance' => $monthCashBalance,
             'total_cogs' => $monthCogs,
             'gross_profit' => $monthGrossProfit,
-            // Bagi Hasil dari Omset Bersih (Setelah dipotong belanja restock, operasional, & gaji karyawan)
+            // Bagi Hasil dari Nett (Setelah dipotong belanja restock, operasional, & gaji karyawan)
             'share_pengelola' => $monthlyPayrollSummary['split_pengelola'],
             'share_investor' => $monthlyPayrollSummary['split_investor'],
-            // Bagi Hasil dari Omset Kotor (Gross Sales)
+            // Bagi Hasil dari Gross Sales
             'gross_share_pengelola' => round($monthRevenue * 0.5),
             'gross_share_investor' => round($monthRevenue * 0.5),
         ];
@@ -215,29 +240,36 @@ class BackofficeController extends Controller
             'totalProductsCount',
             'totalRawMaterialsCount',
             'hourlyDistribution',
-            'yesterdayRevenue',
-            'yesterdayOrdersCount',
-            'diffYesterday',
-            'pctYesterday',
+            'todaySummary',
+            'todayRevenue',
+            'todayModalAwal',
+            'todayRestockExpense',
+            'todaySalaryExpense',
+            'todayOtherExpense',
+            'todayNetRevenue',
+            'todayCashBalance',
+            'monthModalAwal',
             'monthRevenue',
             'monthOrdersCount',
             'avgDailyRevenue',
             'monthRestockExpense',
             'monthOperationalExpense',
             'monthEmployeePayroll',
+            'monthPayrollPaid',
+            'monthPayrollUnpaid',
             'monthTotalExpense',
             'monthNetRevenue',
+            'monthCashBalance',
             'monthCogs',
             'monthGrossProfit',
             'monthProfitMarginPct',
-            'splitBillYesterday',
             'splitBillMonth',
             'recentRestocks'
         ));
     }
 
     /**
-     * Export Laporan Rekap Omset Harian, H-1, Sebulan & Pembagian Hasil (Split Bill) ke Format Excel (.xls).
+     * Export Laporan Rekap Omset Harian, Modal Awal, Sebulan & Nett/Gross ke Format Excel (.xls).
      */
     public function exportDashboardExcel(Request $request, ExcelExportService $excelService): StreamedResponse
     {
@@ -251,8 +283,6 @@ class BackofficeController extends Controller
         $startOfMonth = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
         $isCurrentMonth = ($selectedMonth === Carbon::now()->format('Y-m'));
         $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : (clone $startOfMonth)->endOfMonth()->endOfDay();
-        $todayStr = Carbon::today()->toDateString();
-        $yesterdayStr = Carbon::yesterday()->toDateString();
 
         // Ambil seluruh order berstatus PAID di bulan terpilih
         $ordersMonth = Order::where('tenant_id', $tenant->id)
@@ -265,12 +295,11 @@ class BackofficeController extends Controller
         $totalMonthRevenue = (float) $ordersMonth->sum('final_amount');
         $totalMonthOrders = $ordersMonth->count();
 
-        // Hitung Omset Hari Ini & Kemarin
-        $todayOrders = $ordersMonth->filter(fn ($o) => $o->created_at->format('Y-m-d') === $todayStr);
-        $todayRevenue = (float) $todayOrders->sum('final_amount');
-
-        $yesterdayOrders = $ordersMonth->filter(fn ($o) => $o->created_at->format('Y-m-d') === $yesterdayStr);
-        $yesterdayRevenue = (float) $yesterdayOrders->sum('final_amount');
+        $monthModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
 
         // Total Restock Bahan, Operasional, & Gaji Karyawan Bulan Terpilih
         $monthlySummary = $this->payrollService->getMonthlyFinancialSummary(
@@ -293,16 +322,17 @@ class BackofficeController extends Controller
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
             'Periode Laporan' => $startOfMonth->translatedFormat('F Y'),
-            'Total Omset Kotor (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
+            'Total Modal Awal Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
+            'Total Omset Kotor / Gross (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
             'Total Belanja Restock Bahan' => '-Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
             'Biaya Operasional Lain' => '-Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
-            'Total Gaji Karyawan (Harian x Masuk)' => '-Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
-            'Pendapatan Bersih Siap Split' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
+            'Total Bayar Gaji Karyawan' => '-Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
+            'Pendapatan Bersih / Nett' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
             'Total Transaksi Bulan Ini' => number_format($totalMonthOrders, 0, ',', '.') . ' Pesanan',
-            'Bagi Hasil 50% Pengelola (Pendapatan Bersih)' => 'Rp ' . number_format($splitNetPengelolaMonth, 0, ',', '.'),
-            'Bagi Hasil 50% Pemodal / Owner (Pendapatan Bersih)' => 'Rp ' . number_format($splitNetInvestorMonth, 0, ',', '.'),
-            'Bagi Hasil 50% Pengelola (Omset Kotor)' => 'Rp ' . number_format($splitPengelolaMonth, 0, ',', '.'),
-            'Bagi Hasil 50% Pemodal (Omset Kotor)' => 'Rp ' . number_format($splitInvestorMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pengelola (Nett)' => 'Rp ' . number_format($splitNetPengelolaMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pemodal / Owner (Nett)' => 'Rp ' . number_format($splitNetInvestorMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pengelola (Gross)' => 'Rp ' . number_format($splitPengelolaMonth, 0, ',', '.'),
+            'Bagi Hasil 50% Pemodal (Gross)' => 'Rp ' . number_format($splitInvestorMonth, 0, ',', '.'),
         ];
 
         // Kelompokkan per tanggal dalam bulan ini

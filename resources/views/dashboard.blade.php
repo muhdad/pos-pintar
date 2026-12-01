@@ -12,15 +12,15 @@
         </div>
     @endif
 
-    <div class="space-y-6">
+    <div x-data="{ modalAwalOpen: false }" class="space-y-6">
         <!-- 1. Standard Page Header -->
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200/80">
             <div>
                 <h1 class="text-lg sm:text-xl font-bold text-slate-800 tracking-tight">
-                    Soto Lamongan Lestari — Ringkasan Resto & Bagi Hasil
+                    Soto Lamongan Lestari — Ringkasan Kas & Bagi Hasil
                 </h1>
                 <p class="text-xs text-slate-500 mt-0.5">
-                    Performa transaksi harian, perbandingan omset H-1 dan sebulan, serta simulasi split bill bagi hasil.
+                    Pantau Modal Awal, Omset Hari Ini, Restock Hari Ini, Bayar Gaji, serta Nett & Gross tanpa potongan omset H-1.
                 </p>
             </div>
 
@@ -43,260 +43,289 @@
                     @if(($selectedMonth ?? date('Y-m')) !== $prevMonthKey)
                         <a href="{{ route('dashboard', ['month' => $prevMonthKey]) }}"
                            class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition"
-                           title="Lihat riwayat & split bulan sebelumnya">
-                            &larr; {{ $prevMonthLabel }}
+                           title="Lihat laporan tutup buku bulan lalu">
+                            📅 {{ $prevMonthLabel }}
                         </a>
                     @else
                         <a href="{{ route('dashboard') }}"
-                           class="px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition">
-                            Bulan Ini &rarr;
+                           class="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold transition">
+                            Bulan Ini
                         </a>
                     @endif
                 </div>
 
-                <!-- Export Excel Split Bill & Omset (Khusus Owner / Superadmin / Finance) -->
                 @if(auth()->user()?->canViewOwnerSplit())
-                <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}" 
-                   class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
-                   title="Unduh Laporan Rekap Omset & Split Bill Excel (.xls)">
-                    <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <button type="button"
+                        @click="modalAwalOpen = true"
+                        class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs">
+                    <span>+ Modal Awal</span>
+                </button>
+
+                <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}"
+                   class="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs border border-slate-200 transition flex items-center gap-1.5 shadow-xs">
+                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
-                    <span>Export Excel Split Bill</span>
+                    <span>Export Excel</span>
                 </a>
                 @endif
 
-                <!-- Restock Bahan Cepat -->
-                <a href="{{ route('backoffice.restock') }}" 
-                   class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
-                   title="Catat Pengeluaran Restock & Bukti Nota">
+                <a href="{{ route('backoffice.restock') }}"
+                   class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-xs transition flex items-center gap-1.5 shadow-xs">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                     </svg>
-                    <span>+ Restock & Bukti</span>
+                    <span>Catat Restock</span>
                 </a>
 
-                <!-- Buka Layar Kasir (Hanya untuk role dengan akses POS) -->
                 @if(auth()->user()?->canAccessPos())
-                <a href="{{ route('pos.index') }}" 
-                   class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs tracking-wide shadow-xs transition flex items-center gap-1.5 active:translate-y-px">
+                <a href="{{ route('pos.index') }}"
+                   class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition flex items-center gap-1.5">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                     </svg>
-                    <span>Layar Kasir</span>
+                    <span>Buka Kasir POS</span>
                 </a>
                 @endif
             </div>
         </div>
 
-        <!-- 2. Row of 4 Core KPI Metrics: Hari Ini, Kemarin H-1, Bulan Ini, dan Split Bill -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <!-- KPI 1: Omset Hari Ini -->
-            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <!-- 2. 5 Pilar Keuangan Utama: Modal Awal, Omset Hari Ini, Restock Hari Ini, Bayar Gaji, Nett & Gross -->
+        @php
+            $canOwner = auth()->user()?->canViewOwnerSplit();
+        @endphp
+        <div class="grid grid-cols-1 sm:grid-cols-2 {{ $canOwner ? 'xl:grid-cols-5' : 'lg:grid-cols-3' }} gap-3.5">
+            @if($canOwner)
+            <!-- 1. Modal Awal -->
+            <div class="bg-white rounded-2xl border border-sky-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Omset Hari Ini</span>
-                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Penjualan Berjalan"></span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Modal Awal</span>
+                        <button type="button" @click="modalAwalOpen = true" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 transition">+ Isi Modal</button>
                     </div>
-                    <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
-                        Rp{{ number_format($metrics['financial']['total_revenue'] ?? 0, 0, ',', '.') }}
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+                        Rp{{ number_format($todayModalAwal ?? 0, 0, ',', '.') }}
+                    </div>
+                    <span class="text-[11px] text-slate-500 mt-1 block">Modal awal masuk hari ini</span>
+                </div>
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span class="text-slate-500">Total Bulan Ini:</span>
+                    <span class="font-mono font-bold text-sky-700">Rp{{ number_format($monthModalAwal ?? 0, 0, ',', '.') }}</span>
+                </div>
+            </div>
+            @endif
+
+            <!-- 2. Omset Hari Ini -->
+            <div class="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Omset Hari Ini</span>
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700">Gross</span>
+                    </div>
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+                        Rp{{ number_format($todayRevenue ?? 0, 0, ',', '.') }}
+                    </div>
+                    <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                        <span>{{ $metrics['financial']['total_orders'] ?? 0 }} transaksi</span>
+                        <span>&bull;</span>
+                        <span>Tunai Rp{{ number_format($metrics['financial']['payment_breakdown']['CASH'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                 </div>
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>{{ $metrics['financial']['transactions'] ?? 0 }} Transaksi</span>
-                    <span class="font-mono tabular-nums font-semibold text-emerald-700">Margin {{ $metrics['financial']['profit_margin_pct'] ?? 0 }}%</span>
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span class="text-slate-500">Gross Bulan Ini:</span>
+                    <span class="font-mono font-bold text-emerald-700">Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
-            <!-- KPI 2: Omset Kemarin (H-1) -->
-            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+            <!-- 3. Restock Hari Ini -->
+            <div class="bg-white rounded-2xl border border-rose-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Omset Kemarin (H-1)</span>
-                        <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-lg bg-slate-100 text-slate-600">H-1</span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700">Restock Hari Ini</span>
+                        <a href="{{ route('backoffice.restock') }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition">+ Catat</a>
                     </div>
-                    <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
-                        Rp{{ number_format($yesterdayRevenue ?? 0, 0, ',', '.') }}
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-rose-600">
+                        -Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}
                     </div>
+                    <span class="text-[11px] text-slate-500 mt-1 block">Belanja bahan & nota hari ini</span>
                 </div>
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                    <span class="text-slate-500">{{ $yesterdayOrdersCount ?? 0 }} Transaksi</span>
-                    @if (($pctYesterday ?? 0) >= 0)
-                        <span class="font-semibold text-emerald-700 font-mono tabular-nums" title="Pertumbuhan hari ini vs kemarin">
-                            +{{ $pctYesterday }}% vs H-1
-                        </span>
-                    @else
-                        <span class="font-semibold text-rose-600 font-mono tabular-nums" title="Perubahan hari ini vs kemarin">
-                            {{ $pctYesterday }}% vs H-1
-                        </span>
-                    @endif
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span class="text-slate-500">Restock Bulan Ini:</span>
+                    <span class="font-mono font-bold text-rose-600">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
-            <!-- KPI 3: Omset Sebulan & Belanja Restock (MTD) -->
-            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+            @if($canOwner)
+            <!-- 4. Bayar Gaji -->
+            <div class="bg-white rounded-2xl border border-amber-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Omset Periode</span>
-                        <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">{{ ($periodStart ?? \Carbon\Carbon::now())->translatedFormat('M Y') }}</span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Bayar Gaji</span>
+                        <a href="{{ route('backoffice.employees.index', ['month' => $selectedMonth ?? date('Y-m')]) }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 transition">Kelola</a>
                     </div>
-                    <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
-                        Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-amber-700">
+                        -Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}
                     </div>
+                    <span class="text-[11px] text-slate-500 mt-1 block">
+                        Gaji terhitung ({{ $periodStart->translatedFormat('M Y') }})
+                    </span>
                 </div>
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                    <span class="text-rose-600 font-semibold" title="Total Belanja Restock Bahan Bulan Ini">Restock: -Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
-                    <span class="font-mono tabular-nums font-bold text-emerald-700" title="Omset Bersih setelah dipotong belanja bahan">Bersih: Rp{{ number_format($monthNetRevenue ?? 0, 0, ',', '.') }}</span>
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span class="text-slate-500">Sudah Dibayar:</span>
+                    <span class="font-mono font-bold text-emerald-700">Rp{{ number_format($monthPayrollPaid ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
 
-            <!-- KPI 4: Estimasi Bagi Hasil 50% Bulan Ini (Khusus Owner / Finance) atau Ringkas Transaksi (Manager) -->
-            @if(auth()->user()?->canViewOwnerSplit())
-            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+            <!-- 5. Nett & Gross -->
+            <div class="bg-emerald-50/70 rounded-2xl border border-emerald-300/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Split Pemilik Usaha (50%)</span>
-                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700">Net - Gaji</span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Nett &amp; Gross</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white text-emerald-700 border border-emerald-200">50:50 Split</span>
                     </div>
-                    <div class="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
-                        Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold {{ ($monthNetRevenue ?? 0) >= 0 ? 'text-emerald-800' : 'text-rose-700' }}">
+                        Rp{{ number_format($monthNetRevenue ?? 0, 0, ',', '.') }}
                     </div>
+                    <span class="text-[11px] text-emerald-900/75 mt-1 block">
+                        Nett Bulan Ini (Gross Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }})
+                    </span>
                 </div>
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Gaji Karyawan:</span>
-                    <span class="font-mono tabular-nums font-semibold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
+                <div class="mt-3 pt-2 border-t border-emerald-200/70 flex items-center justify-between text-[11px]">
+                    <span class="text-emerald-900/70 font-medium">Split Owner (50%):</span>
+                    <span class="font-mono font-bold text-emerald-800">Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
             @else
-            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+            <!-- Ringkasan Periode untuk Role Non-Owner (Tanpa Split Pemilik / Nominal Gaji) -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
-                    <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Transaksi Bulan Ini</span>
-                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">MTD</span>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Omset Periode ({{ $periodStart->translatedFormat('M Y') }})</span>
+                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+                        Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}
                     </div>
-                    <div class="text-xl font-bold text-slate-800 font-mono tabular-nums mt-1">
-                        {{ number_format($monthOrdersCount ?? 0, 0, ',', '.') }} Pesanan
-                    </div>
+                    <span class="text-[11px] text-slate-500 mt-1 block">{{ number_format($monthOrdersCount ?? 0, 0, ',', '.') }} pesanan selesai</span>
                 </div>
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Rata-rata/Hari:</span>
-                    <span class="font-mono tabular-nums font-semibold text-slate-700">Rp{{ number_format($avgDailyRevenue ?? 0, 0, ',', '.') }}</span>
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span class="text-slate-500">Rata-rata/hari:</span>
+                    <span class="font-mono font-bold text-slate-700">Rp{{ number_format($avgDailyRevenue ?? 0, 0, ',', '.') }}</span>
                 </div>
             </div>
             @endif
         </div>
 
-        <!-- 3. Dedicated Panel: Rekap Pembagian Hasil (Split Bill Usaha) — Hanya Owner / Superadmin / Finance -->
-        @if(auth()->user()?->canViewOwnerSplit())
+        @if($canOwner)
+        <!-- 3. Ringkasan Hari Ini (Modal Awal -> Nett/Gross) & Perhitungan Bagi Hasil Bulanan -->
         <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                        <h2 class="text-sm font-bold text-slate-800">
-                            Perhitungan Bagi Hasil (Split Bill Pemilik Usaha & Pengelola)
-                        </h2>
-                    </div>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Omset kotor dipotong pengeluaran restock, operasional, serta gaji karyawan (hitungan harian per bulan) sebelum dibagi ke pemilik usaha.
+                    <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        Perhitungan Bagi Hasil (Modal Awal, Nett &amp; Gross &mdash; Tanpa H-1)
+                    </h2>
+                    <p class="text-[11px] text-slate-500 mt-0.5">
+                        Kas harian dihitung dari Modal Awal + Omset Hari Ini dikurangi Restock Hari Ini, Bayar Gaji, &amp; Operasional. Bagi hasil bulanan dihitung dari Nett {{ $periodStart->translatedFormat('F Y') }}.
                     </p>
                 </div>
-
-                <a href="{{ route('backoffice.dashboard.export-excel') }}" 
-                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition active:translate-y-px">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                    </svg>
-                    <span>Unduh Rekap Split Bill (.xls)</span>
-                </a>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @click="modalAwalOpen = true" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition shadow-xs">
+                        + Input Modal Awal
+                    </button>
+                    <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}"
+                       class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs">
+                        Unduh Laporan (.xls)
+                    </a>
+                </div>
             </div>
 
-            <!-- 2-Box Split Grid: Kemarin vs Bulan Berjalan -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <!-- Box A: Bagi Hasil Kemarin (H-1) -->
-                <div class="bg-slate-50/70 rounded-2xl p-4 border border-slate-200/70 space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">1. Bagi Hasil Kemarin (H-1)</span>
-                        <span class="text-[10px] font-mono text-slate-400">{{ \Carbon\Carbon::yesterday()->translatedFormat('d F Y') }}</span>
+                <!-- Box A: Modal Awal, Omset, Restock, Gaji -> Nett Hari Ini -->
+                <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-2.5 text-xs">
+                    <div class="flex items-center justify-between font-bold text-slate-800 border-b border-slate-200/80 pb-2">
+                        <span>1. Ringkasan Kas Hari Ini ({{ \Carbon\Carbon::today()->translatedFormat('d M Y') }})</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">Harian</span>
                     </div>
 
-                    <div class="p-3 bg-white rounded-xl border border-slate-200/80 space-y-1.5 text-xs">
-                        <div class="flex justify-between items-center">
-                            <span class="text-slate-600">Total Omset Kotor H-1:</span>
-                            <span class="font-bold text-slate-800 font-mono tabular-nums">Rp{{ number_format($yesterdayRevenue ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between items-center text-slate-500">
-                            <span>Belanja Restock Kemarin:</span>
-                            <span class="font-mono tabular-nums text-rose-600">-Rp{{ number_format($splitBillYesterday['restock_expense'] ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between items-center pt-1 border-t border-slate-100 font-semibold">
-                            <span class="text-slate-700">Omset Bersih H-1:</span>
-                            <span class="text-emerald-700 font-mono tabular-nums">Rp{{ number_format($splitBillYesterday['net_revenue'] ?? 0, 0, ',', '.') }}</span>
-                        </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-600 font-medium">Modal Awal Hari Ini:</span>
+                        <span class="font-mono font-bold text-sky-700">+Rp{{ number_format($todayModalAwal ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-600">Omset Hari Ini (Gross):</span>
+                        <span class="font-mono font-bold text-slate-900">Rp{{ number_format($todayRevenue ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between text-rose-600">
+                        <span>(-) Restock Hari Ini:</span>
+                        <span class="font-mono font-bold">-Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between text-amber-700">
+                        <span>(-) Bayar Gaji Hari Ini:</span>
+                        <span class="font-mono font-bold">-Rp{{ number_format($todaySalaryExpense ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    @if(($todayOtherExpense ?? 0) > 0)
+                    <div class="flex justify-between text-rose-600">
+                        <span>(-) Operasional Lain Hari Ini:</span>
+                        <span class="font-mono font-bold">-Rp{{ number_format($todayOtherExpense ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    @endif
+                    <div class="flex justify-between pt-2 border-t border-slate-200/80 font-bold text-slate-800">
+                        <span>(=) Nett Hari Ini (Omset - Pengeluaran):</span>
+                        <span class="font-mono {{ ($todayNetRevenue ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">Rp{{ number_format($todayNetRevenue ?? 0, 0, ',', '.') }}</span>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2 text-xs">
-                        <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/80">
-                            <span class="text-[10px] font-semibold text-emerald-800 block">Porsi Pengelola (50%)</span>
-                            <span class="text-sm font-bold text-emerald-700 font-mono tabular-nums block mt-1">
-                                Rp{{ number_format($splitBillYesterday['share_pengelola'] ?? 0, 0, ',', '.') }}
-                            </span>
-                            <span class="text-[9px] text-slate-400 block mt-0.5">Dari Omset Kotor: Rp{{ number_format($splitBillYesterday['gross_share_pengelola'] ?? 0, 0, ',', '.') }}</span>
+                    <div class="grid grid-cols-2 gap-2 pt-2">
+                        <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+                            <span class="text-[10px] text-slate-500 block font-semibold">Gross Hari Ini</span>
+                            <span class="font-mono font-bold text-sm text-slate-800">Rp{{ number_format($todayRevenue ?? 0, 0, ',', '.') }}</span>
                         </div>
-                        <div class="p-3 rounded-xl bg-indigo-50/80 border border-indigo-200/80">
-                            <span class="text-[10px] font-semibold text-indigo-800 block">Porsi Pemodal / Owner (50%)</span>
-                            <span class="text-sm font-bold text-indigo-700 font-mono tabular-nums block mt-1">
-                                Rp{{ number_format($splitBillYesterday['share_investor'] ?? 0, 0, ',', '.') }}
-                            </span>
-                            <span class="text-[9px] text-slate-400 block mt-0.5">Dari Omset Kotor: Rp{{ number_format($splitBillYesterday['gross_share_investor'] ?? 0, 0, ',', '.') }}</span>
+                        <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                            <span class="text-[10px] text-sky-800 block font-semibold">Sisa Kas (Modal Awal + Nett)</span>
+                            <span class="font-mono font-bold text-sm text-sky-700">Rp{{ number_format($todayCashBalance ?? 0, 0, ',', '.') }}</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- Box B: Bagi Hasil 1 Bulan Ini (MTD) -->
-                <div class="bg-slate-50/70 rounded-2xl p-4 border border-slate-200/70 space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 uppercase tracking-wide">2. Bagi Hasil Bulanan (Setelah Potong Gaji)</span>
-                        <span class="text-[10px] font-mono text-slate-500 font-semibold">{{ ($periodStart ?? \Carbon\Carbon::now())->translatedFormat('F Y') }}</span>
+                <!-- Box B: Nett, Gross & Split Bulanan (Periode Terpilih) -->
+                <div class="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200/80 space-y-2.5 text-xs">
+                    <div class="flex items-center justify-between font-bold text-emerald-900 border-b border-emerald-200/60 pb-2">
+                        <span>2. Nett, Gross &amp; Split ({{ $periodStart->translatedFormat('F Y') }})</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">Per Tanggal 1</span>
                     </div>
 
-                    <div class="p-3 bg-white rounded-xl border border-slate-200/80 space-y-1.5 text-xs">
-                        <div class="flex justify-between">
-                            <span class="text-slate-500">Omset Kotor Bulan Ini:</span>
-                            <span class="font-bold text-slate-800 font-mono tabular-nums">Rp{{ number_format($monthRevenue ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between text-slate-500">
-                            <span>Total Pengeluaran Restock:</span>
-                            <span class="font-mono tabular-nums text-rose-600">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between text-slate-500">
-                            <span>Biaya Operasional Toko:</span>
-                            <span class="font-mono tabular-nums text-rose-600">-Rp{{ number_format($monthOperationalExpense ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between text-amber-800 font-medium">
-                            <a href="{{ route('backoffice.employees.index') }}" class="hover:underline">Gaji Karyawan (Harian &times; Masuk) &rarr;:</a>
-                            <span class="font-mono tabular-nums font-bold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-between pt-1.5 border-t border-slate-100 font-semibold">
-                            <span class="text-slate-700">Pendapatan Bersih Siap Split:</span>
-                            <span class="text-emerald-700 font-mono tabular-nums">Rp{{ number_format($monthNetRevenue ?? 0, 0, ',', '.') }}</span>
-                        </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-600">Omset Kotor / Gross ({{ $periodStart->translatedFormat('M Y') }}):</span>
+                        <span class="font-mono font-bold text-slate-900">Rp{{ number_format($splitBillMonth['total_omset'] ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between text-rose-600">
+                        <span>(-) Pengeluaran Restock (Bukti Nota):</span>
+                        <span class="font-mono font-bold">-Rp{{ number_format($splitBillMonth['restock_expense'] ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    @if(($splitBillMonth['operational_expense'] ?? 0) > 0)
+                    <div class="flex justify-between text-rose-600">
+                        <span>(-) Operasional Lainnya:</span>
+                        <span class="font-mono font-bold">-Rp{{ number_format($splitBillMonth['operational_expense'] ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    @endif
+                    <div class="flex justify-between text-amber-700">
+                        <a href="{{ route('backoffice.employees.index', ['month' => $selectedMonth ?? date('Y-m')]) }}" class="hover:underline">(-) Bayar Gaji Karyawan (Harian &times; Masuk) &rarr;:</a>
+                        <span class="font-mono font-bold">-Rp{{ number_format($splitBillMonth['employee_payroll'] ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between text-[11px] text-slate-500">
+                        <span>Status Gaji: Dibayar Rp{{ number_format($monthPayrollPaid ?? 0, 0, ',', '.') }} &bull; Sisa Rp{{ number_format($monthPayrollUnpaid ?? 0, 0, ',', '.') }}</span>
+                        <span class="text-sky-700 font-semibold">Modal: Rp{{ number_format($monthModalAwal ?? 0, 0, ',', '.') }}</span>
+                    </div>
+                    <div class="flex justify-between pt-2 border-t border-emerald-200/70 font-bold text-slate-900">
+                        <span>(=) Nett (Laba Bersih Siap Split):</span>
+                        <span class="font-mono {{ ($splitBillMonth['net_revenue'] ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">Rp{{ number_format($splitBillMonth['net_revenue'] ?? 0, 0, ',', '.') }}</span>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2 text-xs">
-                        <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/80">
-                            <span class="text-[10px] font-semibold text-emerald-800 block">Split 50% Pengelola (Net)</span>
-                            <span class="text-sm font-bold text-emerald-700 font-mono tabular-nums block mt-1">
-                                Rp{{ number_format($splitBillMonth['share_pengelola'] ?? 0, 0, ',', '.') }}
-                            </span>
-                            <span class="text-[9px] text-slate-400 block mt-0.5">Dari Kotor: Rp{{ number_format($splitBillMonth['gross_share_pengelola'] ?? 0, 0, ',', '.') }}</span>
+                    <div class="grid grid-cols-2 gap-2 pt-2">
+                        <div class="p-2.5 rounded-xl bg-white border border-emerald-200">
+                            <span class="text-[10px] text-slate-500 block font-semibold">50% Pengelola (dari Nett)</span>
+                            <span class="font-mono font-bold text-sm text-emerald-700">Rp{{ number_format($splitBillMonth['share_pengelola'] ?? 0, 0, ',', '.') }}</span>
                         </div>
-                        <div class="p-3 rounded-xl bg-indigo-50/80 border border-indigo-200/80">
-                            <span class="text-[10px] font-semibold text-indigo-800 block">Split 50% Pemilik / Owner (Net)</span>
-                            <span class="text-sm font-bold text-indigo-700 font-mono tabular-nums block mt-1">
-                                Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}
-                            </span>
-                            <span class="text-[9px] text-slate-400 block mt-0.5">Dari Kotor: Rp{{ number_format($splitBillMonth['gross_share_investor'] ?? 0, 0, ',', '.') }}</span>
+                        <div class="p-2.5 rounded-xl bg-white border border-emerald-200">
+                            <span class="text-[10px] text-slate-500 block font-semibold">50% Pemilik Usaha (dari Nett)</span>
+                            <span class="font-mono font-bold text-sm text-emerald-700">Rp{{ number_format($splitBillMonth['share_investor'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                     </div>
                 </div>
@@ -314,7 +343,8 @@
                         <div class="flex items-center gap-2">
                             <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 font-mono uppercase tracking-wider">Restock</span>
                             <span class="text-xs text-slate-500">
-                                Total Belanja Bulan Ini: <strong class="text-rose-600 font-mono">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</strong>
+                                Hari Ini: <strong class="text-rose-600 font-mono">-Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}</strong>
+                                &bull; Bulan Ini: <strong class="text-rose-600 font-mono">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</strong>
                             </span>
                         </div>
                         <a href="{{ route('backoffice.restock') }}" class="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1">
@@ -350,7 +380,7 @@
                         @else
                             <div class="text-center py-4 text-slate-400 text-xs">
                                 Belum ada catatan pengeluaran restock bulan ini.
-                                <a href="{{ route('backoffice.restock') }}" class="text-emerald-600 font-semibold hover:underline block mt-1">Catat Restock & Upload Bukti</a>
+                                <a href="{{ route('backoffice.restock') }}" class="text-emerald-600 font-semibold hover:underline block mt-1">Catat Restock &amp; Upload Bukti</a>
                             </div>
                         @endif
                     </div>
@@ -458,7 +488,7 @@
                 </div>
             </div>
 
-            <!-- Right Column: Top Selling Menu + Raw Material Alerts (5 cols) -->
+            <!-- Right Column: Top Selling Menu + Penggajian Bulanan (5 cols) -->
             <div class="lg:col-span-5 space-y-5">
                 <!-- Top 5 Menu Terlaris -->
                 <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
@@ -501,10 +531,10 @@
                     </div>
                 </div>
 
-                <!-- Akses Cepat Pengeluaran Restock & Gaji Karyawan -->
+                <!-- Akses Cepat Pengeluaran Restock & Bayar Gaji -->
                 <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
                     <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Restock & Penggajian Bulanan</h3>
+                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Restock &amp; Bayar Gaji</h3>
                         <a href="{{ route('backoffice.employees.index') }}" class="text-[11px] font-semibold text-indigo-700 hover:underline">
                             Karyawan &rarr;
                         </a>
@@ -513,17 +543,17 @@
                     <div class="space-y-2.5 text-xs">
                         <a href="{{ route('backoffice.restock') }}" class="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80 flex items-center justify-between hover:bg-rose-50 transition">
                             <div>
-                                <span class="font-bold text-slate-800 block">Pengeluaran Restock (MTD)</span>
-                                <span class="text-[11px] text-slate-500">Lihat nota & bukti foto belanja</span>
+                                <span class="font-bold text-slate-800 block">Restock Hari Ini / Bulan Ini</span>
+                                <span class="text-[11px] text-slate-500">Lihat nota &amp; bukti foto belanja</span>
                             </div>
                             <span class="font-mono font-bold text-rose-600">-Rp{{ number_format($monthRestockExpense ?? 0, 0, ',', '.') }}</span>
                         </a>
 
-                        @if(auth()->user()?->canViewOwnerSplit())
-                        <a href="{{ route('backoffice.employees.index') }}" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between hover:bg-amber-50 transition">
+                        @if($canOwner)
+                        <a href="{{ route('backoffice.employees.index', ['month' => $selectedMonth ?? date('Y-m')]) }}" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between hover:bg-amber-50 transition">
                             <div>
-                                <span class="font-bold text-slate-800 block">Gaji Karyawan (Hari Masuk)</span>
-                                <span class="text-[11px] text-slate-500">Pemotong omset sebelum split pemilik</span>
+                                <span class="font-bold text-slate-800 block">Bayar Gaji Karyawan</span>
+                                <span class="text-[11px] text-slate-500">Harian &times; masuk &bull; Sisa belum dibayar Rp{{ number_format($monthPayrollUnpaid ?? 0, 0, ',', '.') }}</span>
                             </div>
                             <span class="font-mono font-bold text-amber-700">-Rp{{ number_format($monthEmployeePayroll ?? 0, 0, ',', '.') }}</span>
                         </a>
@@ -540,5 +570,77 @@
                 </div>
             </div>
         </div>
+
+        @if($canOwner)
+        <!-- MODAL: Input Modal Awal Cepat -->
+        <div x-show="modalAwalOpen"
+             class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+             x-cloak>
+            <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200"
+                 @click.outside="modalAwalOpen = false">
+                <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+                        <h3 class="text-sm font-bold text-slate-900">Catat Modal Awal</h3>
+                    </div>
+                    <button type="button" @click="modalAwalOpen = false" class="text-slate-400 hover:text-slate-700 font-bold p-1">✕</button>
+                </div>
+
+                <form method="POST" action="{{ route('backoffice.cashflow.income') }}" class="space-y-3.5 text-xs">
+                    @csrf
+                    <input type="hidden" name="category" value="CAPITAL_IN">
+                    <input type="hidden" name="redirect_to" value="dashboard">
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Nominal Modal Awal (Rp) <span class="text-rose-500">*</span></label>
+                        <input type="number"
+                               name="amount"
+                               min="1"
+                               step="1"
+                               placeholder="Contoh: 500000"
+                               required
+                               class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full font-mono text-sm focus:ring-1 focus:ring-sky-500 focus:bg-white">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Masuk ke Kas</label>
+                            <select name="source_account" required class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full text-xs font-medium">
+                                <option value="CASH_DRAWER">Laci Kasir (Cash Drawer)</option>
+                                <option value="PETTY_CASH">Petty Cash</option>
+                                <option value="BANK_ACCOUNT">Rekening Bank</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Tanggal</label>
+                            <input type="date"
+                                   name="transaction_date"
+                                   value="{{ date('Y-m-d') }}"
+                                   required
+                                   class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full font-mono text-xs">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Keterangan</label>
+                        <input type="text"
+                               name="description"
+                               value="Modal awal kas harian"
+                               required
+                               class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full text-xs">
+                    </div>
+
+                    <div class="pt-3 flex justify-end gap-2 border-t border-slate-100">
+                        <button type="button" @click="modalAwalOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition">
+                            Simpan Modal Awal
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        @endif
     </div>
 </x-app-layout>

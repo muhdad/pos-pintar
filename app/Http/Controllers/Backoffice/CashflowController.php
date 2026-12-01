@@ -117,7 +117,7 @@ class CashflowController extends Controller
                 'source_account' => $validated['source_account'],
                 'transaction_date' => $validated['transaction_date'],
                 'receipt_image_path' => $receiptPath,
-                'is_h_minus_one_deduction' => $request->boolean('is_h_minus_one_deduction', true),
+                'is_h_minus_one_deduction' => false,
             ]
         );
 
@@ -126,7 +126,7 @@ class CashflowController extends Controller
     }
 
     /**
-     * Catat Pemasukan Kas Baru (Setoran Modal, Pendapatan Lain-lain, Penyesuaian Kas).
+     * Catat Pemasukan Kas Baru (Modal Awal, Pendapatan Lain-lain, Penyesuaian Kas).
      */
     public function storeIncome(Request $request): RedirectResponse
     {
@@ -139,6 +139,7 @@ class CashflowController extends Controller
             'description' => 'required|string|max:255',
             'source_account' => 'required|string|in:CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
             'transaction_date' => 'required|date',
+            'redirect_to' => 'nullable|string|in:dashboard,cashflow',
         ]);
 
         $this->cashflowService->recordIncome(
@@ -154,8 +155,13 @@ class CashflowController extends Controller
             ]
         );
 
-        return redirect()->route('backoffice.cashflow.index')
-            ->with('status', 'Pemasukan sebesar Rp ' . number_format($validated['amount'], 0, ',', '.') . ' berhasil dicatat!');
+        $label = $validated['category'] === 'CAPITAL_IN' ? 'Modal Awal' : 'Pemasukan';
+        $targetRoute = ($validated['redirect_to'] ?? 'cashflow') === 'dashboard'
+            ? 'dashboard'
+            : 'backoffice.cashflow.index';
+
+        return redirect()->route($targetRoute)
+            ->with('status', $label . ' sebesar Rp ' . number_format($validated['amount'], 0, ',', '.') . ' berhasil dicatat!');
     }
 
     /**
@@ -205,7 +211,6 @@ class CashflowController extends Controller
         $totalInflow = (float) $mutations->where('type', 'INFLOW')->sum('amount');
         $totalOutflow = (float) $mutations->where('type', 'OUTFLOW')->sum('amount');
         $netCash = $totalInflow - $totalOutflow;
-        $totalH1Deduction = (float) $mutations->where('is_h_minus_one_deduction', true)->sum('amount');
 
         $headers = [
             'No',
@@ -214,18 +219,20 @@ class CashflowController extends Controller
             'Tipe',
             'Kategori',
             'Nominal (Rp)',
-            'Potong Omzet H-1',
             'Sumber Akun Kas',
             'Keterangan / Transaksi',
             'Dicatat Oleh'
         ];
 
         $categoryLabels = [
-            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku',
+            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku (Restock)',
             'OPERATIONAL' => 'Operasional Resto',
-            'SALARY' => 'Gaji & Upah Karyawan',
+            'SALARY' => 'Bayar Gaji Karyawan',
             'PETTY_CASH' => 'Kas Kecil Kasir',
-            'CAPITAL_INJECTION' => 'Tambahan Modal Pemilik',
+            'CAPITAL_IN' => 'Modal Awal / Tambahan Modal',
+            'CAPITAL_INJECTION' => 'Modal Awal / Tambahan Modal',
+            'SALES_CASH' => 'Penjualan Tunai',
+            'SALES_NON_CASH' => 'Penjualan QRIS / Non-Tunai',
             'SALES_DEPOSIT' => 'Setoran Penjualan Kasir',
             'OTHER_INCOME' => 'Pemasukan Lainnya',
             'OTHER_EXPENSE' => 'Pengeluaran Lainnya',
@@ -247,10 +254,6 @@ class CashflowController extends Controller
                     'value' => (float) $m->amount,
                     'type' => 'num'
                 ],
-                [
-                    'value' => $m->is_h_minus_one_deduction ? 'YA (Dipotong H-1)' : 'TIDAK',
-                    'type' => $m->is_h_minus_one_deduction ? 'badge-warn' : 'center'
-                ],
                 ['value' => $m->source_account ?? 'CASH_DRAWER', 'type' => 'text'],
                 ['value' => $m->description ?? '-', 'type' => 'text'],
                 ['value' => $m->user?->name ?? 'Admin', 'type' => 'text'],
@@ -264,17 +267,15 @@ class CashflowController extends Controller
             ['value' => '', 'type' => 'text'],
             ['value' => 'Kas Bersih: ' . ($netCash >= 0 ? '+' : '-') . 'Rp ' . number_format(abs($netCash), 0, ',', '.'), 'type' => 'text'],
             ['value' => (float) $netCash, 'type' => 'currency'],
-            ['value' => 'Dipotong H-1: Rp ' . number_format($totalH1Deduction, 0, ',', '.'), 'type' => 'text'],
             ['value' => '', 'type' => 'text'],
             ['value' => '', 'type' => 'text'],
             ['value' => '', 'type' => 'text'],
         ];
 
         $summary = [
-            'Total Pemasukan' => 'Rp ' . number_format($totalInflow, 0, ',', '.'),
+            'Total Pemasukan & Modal Awal' => 'Rp ' . number_format($totalInflow, 0, ',', '.'),
             'Total Pengeluaran' => 'Rp ' . number_format($totalOutflow, 0, ',', '.'),
             'Saldo Kas Bersih' => ($netCash >= 0 ? '+' : '-') . 'Rp ' . number_format(abs($netCash), 0, ',', '.'),
-            'Total Belanja Potong H-1' => 'Rp ' . number_format($totalH1Deduction, 0, ',', '.'),
         ];
 
         $filename = 'Laporan_Arus_Kas_' . date('Ymd_His') . '.xls';

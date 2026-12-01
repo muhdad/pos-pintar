@@ -13,164 +13,205 @@ use Illuminate\Support\Facades\DB;
 class CashflowService
 {
     /**
-     * Hitung ringkasan perputaran uang (Omzet H-1 dipotong pembelanjaan hari ini)
-     * serta akumulasi saldo penarikan bulanan dan distribusi persentase Pie Chart.
+     * Hitung ringkasan kas berbasis Modal Awal, Omset Hari Ini (Gross), Restock Hari Ini,
+     * Bayar Gaji, dan Nett vs Gross serta distribusi persentase Pie Chart.
      */
     public function getTurnoverMetrics(string $outletId, ?string $date = null): array
     {
         $today = $date ? Carbon::parse($date) : Carbon::today();
-        $yesterday = (clone $today)->subDay();
+        $todayStr = $today->toDateString();
 
-        // 1. Omzet Kemarin (H-1) dari Order Selesai
-        $omzetH1 = (float) Order::where('outlet_id', $outletId)
-            ->whereDate('created_at', $yesterday)
-            ->whereIn('status', ['PAID', 'COMPLETED'])
+        // 1. Modal Awal Hari Ini (Setoran Modal / Capital Inflow)
+        $todayModalAwal = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
+
+        // 2. Omset Hari Ini (Gross POS Sales Cash vs Non-Cash)
+        $omzetHariIni = (float) Order::where('outlet_id', $outletId)
+            ->whereDate('created_at', $todayStr)
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->sum('final_amount');
 
-        // Cash vs Non-Cash H-1
-        $omzetH1Cash = (float) Order::where('outlet_id', $outletId)
-            ->whereDate('created_at', $yesterday)
-            ->whereIn('status', ['PAID', 'COMPLETED'])
+        $omzetHariIniCash = (float) Order::where('outlet_id', $outletId)
+            ->whereDate('created_at', $todayStr)
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->whereHas('payments', fn ($q) => $q->where('method', 'CASH'))
             ->sum('final_amount');
 
-        $omzetH1NonCash = max(0, $omzetH1 - $omzetH1Cash);
+        $omzetHariIniNonCash = max(0, $omzetHariIni - $omzetHariIniCash);
 
-        // 2. Pembelanjaan Hari Ini (Outflows)
+        // Pemasukan Manual Non-Modal Hari Ini (Setoran Tunai Manual / Lain-lain)
+        $todayOtherManualIncome = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'INFLOW')
+            ->whereNotIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
+
+        $todayManualIncome = $todayModalAwal + $todayOtherManualIncome;
+
+        // 3. Pengeluaran Hari Ini (Restock, Bayar Gaji, & Operasional)
         $todayRestock = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereDate('transaction_date', $today)
+            ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
 
+        $todaySalary = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereDate('transaction_date', $todayStr)
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'SALARY')
+            ->sum('amount');
+
         $todayOperational = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereDate('transaction_date', $today)
+            ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
             ->whereIn('category', ['OPERATIONAL', 'PETTY_CASH'])
             ->sum('amount');
 
         $todayOtherExpense = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereDate('transaction_date', $today)
+            ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
-            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'OPERATIONAL', 'PETTY_CASH'])
+            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY', 'OPERATIONAL', 'PETTY_CASH'])
             ->sum('amount');
 
-        $totalTodayExpense = $todayRestock + $todayOperational + $todayOtherExpense;
+        $totalTodayExpense = $todayRestock + $todaySalary + $todayOperational + $todayOtherExpense;
 
-        // 3. Perputaran Uang H-1 vs Pengeluaran Hari Ini
-        $sisaKasH1 = max(0, $omzetH1 - $totalTodayExpense);
-        $defisitH1 = max(0, $totalTodayExpense - $omzetH1);
-        $rasioBelanjaH1 = $omzetH1 > 0 ? round(($totalTodayExpense / $omzetH1) * 100, 1) : 0;
-
-        // 4. Omzet Hari Ini (Hari H berjalan dari POS kasir)
-        $omzetHariIni = (float) Order::where('outlet_id', $outletId)
-            ->whereDate('created_at', $today)
-            ->whereIn('status', ['PAID', 'COMPLETED'])
-            ->sum('final_amount');
-
-        // 4b. Pemasukan Kas Manual Hari Ini (Inflows dari cashflows table: Setoran Modal, dll.)
-        $todayManualIncome = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereDate('transaction_date', $today)
-            ->where('type', 'INFLOW')
-            ->sum('amount');
-
-        // TOTAL UANG MASUK HARI INI (IN = Omzet Kasir + Pemasukan Manual)
-        $totalTodayInflow = $omzetHariIni + $todayManualIncome;
-
-        // TOTAL UANG KELUAR HARI INI (OUT = Belanja Restock + Operasional + Kas Kecil)
+        // TOTAL UANG MASUK HARI INI (Modal Awal + Omset Hari Ini + Pemasukan Manual Lain)
+        $totalTodayInflow = $todayModalAwal + $omzetHariIni + $todayOtherManualIncome;
         $totalTodayOutflow = $totalTodayExpense;
 
-        // SISA KEUANGAN AKHIR HARI INI (NET BALANCE = IN - OUT)
+        // Gross vs Nett Hari Ini & Sisa Kas (Modal Awal + Nett)
+        $grossToday = $omzetHariIni;
+        $nettToday = $omzetHariIni - $totalTodayExpense;
         $netBalanceToday = $totalTodayInflow - $totalTodayOutflow;
+        $rasioBelanjaHariIni = $totalTodayInflow > 0 ? round(($totalTodayOutflow / $totalTodayInflow) * 100, 1) : 0;
 
-        // 5. Akumulasi Omzet & Pemasukan Tertahan Bulan Ini (Pencairan Bulanan / Monthly Withdrawal)
+        // 4. Akumulasi Bulan Berjalan (Mulai Tanggal 1 s/d Tanggal Terpilih)
         $startOfMonth = (clone $today)->startOfMonth();
         $monthRevenue = (float) Order::where('outlet_id', $outletId)
             ->whereBetween('created_at', [$startOfMonth->copy()->startOfDay(), $today->copy()->endOfDay()])
-            ->whereIn('status', ['PAID', 'COMPLETED'])
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->sum('final_amount');
 
+        $monthModalAwal = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
+            ->where('type', 'INFLOW')
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->sum('amount');
+
         $monthManualIncome = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $today->toDateString()])
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
             ->where('type', 'INFLOW')
             ->sum('amount');
 
         $totalMonthInflow = $monthRevenue + $monthManualIncome;
 
+        $monthRestock = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'RESTOCK_PURCHASE')
+            ->sum('amount');
+
+        $monthSalary = (float) Cashflow::where('outlet_id', $outletId)
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
+            ->where('type', 'OUTFLOW')
+            ->where('category', 'SALARY')
+            ->sum('amount');
+
         $monthExpense = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $today->toDateString()])
+            ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
             ->where('type', 'OUTFLOW')
             ->sum('amount');
 
+        $monthOperationalOther = max(0, $monthExpense - $monthRestock - $monthSalary);
+        $monthNett = $monthRevenue - $monthExpense;
         $monthNetBalance = $totalMonthInflow - $monthExpense;
         $retainedMonthlyFund = max(0, $monthNetBalance);
 
-        // 6. Data Persentase Pie Chart (Distribusi Perputaran Kas dengan Pastel Palette)
-        $baseTotalPie = $omzetH1 > 0 ? $omzetH1 : ($totalTodayExpense > 0 ? $totalTodayExpense : 1);
-        
+        // 5. Data Persentase Pie Chart (Distribusi Dana Hari Ini: Modal Awal + Omset)
+        $baseTotalPie = $totalTodayInflow > 0 ? $totalTodayInflow : ($totalTodayExpense > 0 ? $totalTodayExpense : 1);
+
         $pctRestock = $baseTotalPie > 0 ? round(($todayRestock / $baseTotalPie) * 100, 1) : 0;
+        $pctSalary = $baseTotalPie > 0 ? round(($todaySalary / $baseTotalPie) * 100, 1) : 0;
         $pctOperational = $baseTotalPie > 0 ? round((($todayOperational + $todayOtherExpense) / $baseTotalPie) * 100, 1) : 0;
-        $pctRetained = max(0, round(100 - ($pctRestock + $pctOperational), 1));
+        $pctRetained = max(0, round(100 - ($pctRestock + $pctSalary + $pctOperational), 1));
 
         // SVG Donut Calculation parameters (circumference 314.16 for r=50)
         $circumference = 314.16;
         $strokeRestock = ($pctRestock / 100) * $circumference;
+        $strokeSalary = ($pctSalary / 100) * $circumference;
         $strokeOperational = ($pctOperational / 100) * $circumference;
         $strokeRetained = ($pctRetained / 100) * $circumference;
 
         return [
             'today_date' => $today->translatedFormat('d M Y'),
-            'yesterday_date' => $yesterday->translatedFormat('d M Y'),
-            // Point 1: Masuk Tercatat
-            'omzet_hari_ini' => $omzetHariIni,
+            // Modal Awal & Pemasukan Hari Ini
+            'today_modal_awal' => $todayModalAwal,
+            'today_other_manual_income' => $todayOtherManualIncome,
             'today_manual_income' => $todayManualIncome,
+            'omzet_hari_ini' => $omzetHariIni,
+            'omzet_hari_ini_cash' => $omzetHariIniCash,
+            'omzet_hari_ini_non_cash' => $omzetHariIniNonCash,
             'total_today_inflow' => $totalTodayInflow,
-            'omzet_h1' => $omzetH1,
-            'omzet_h1_cash' => $omzetH1Cash,
-            'omzet_h1_non_cash' => $omzetH1NonCash,
-            // Point 2: Pengeluaran Tercatat
+            // Pengeluaran Hari Ini
             'today_restock' => $todayRestock,
+            'today_salary' => $todaySalary,
             'today_operational' => $todayOperational,
             'today_other_expense' => $todayOtherExpense,
             'total_today_expense' => $totalTodayExpense,
             'total_today_outflow' => $totalTodayOutflow,
-            'rasio_belanja_h1' => $rasioBelanjaH1,
-            // Point 3: In - Out Sisa Keuangan Akhir Terlihat
+            'rasio_belanja_hari_ini' => $rasioBelanjaHariIni,
+            // Nett & Gross Hari Ini
+            'gross_today' => $grossToday,
+            'nett_today' => $nettToday,
             'net_balance_today' => $netBalanceToday,
-            'sisa_kas_h1' => $sisaKasH1,
-            'defisit_h1' => $defisitH1,
             // Akumulasi Bulanan
+            'month_modal_awal' => $monthModalAwal,
             'month_revenue' => $monthRevenue,
             'month_manual_income' => $monthManualIncome,
             'total_month_inflow' => $totalMonthInflow,
+            'month_restock' => $monthRestock,
+            'month_salary' => $monthSalary,
+            'month_operational_other' => $monthOperationalOther,
             'month_expense' => $monthExpense,
+            'month_nett' => $monthNett,
             'month_net_balance' => $monthNetBalance,
             'retained_monthly_fund' => $retainedMonthlyFund,
-            // Point 4: Pastel Color Palette
+            // Pastel Color Palette
             'pie_chart' => [
                 'restock' => [
-                    'label' => 'Belanja Bahan Baku (Restock)',
+                    'label' => 'Restock Hari Ini',
                     'amount' => $todayRestock,
                     'percentage' => $pctRestock,
-                    'color' => '#38BDF8', // Pastel Sky Blue
+                    'color' => '#38BDF8',
                     'stroke_length' => $strokeRestock,
                     'stroke_offset' => 0,
                 ],
-                'operational' => [
-                    'label' => 'Operasional & Kas Kecil',
-                    'amount' => $todayOperational + $todayOtherExpense,
-                    'percentage' => $pctOperational,
-                    'color' => '#FB7185', // Pastel Rose / Coral
-                    'stroke_length' => $strokeOperational,
+                'salary' => [
+                    'label' => 'Bayar Gaji Hari Ini',
+                    'amount' => $todaySalary,
+                    'percentage' => $pctSalary,
+                    'color' => '#FBBF24',
+                    'stroke_length' => $strokeSalary,
                     'stroke_offset' => -$strokeRestock,
                 ],
+                'operational' => [
+                    'label' => 'Operasional & Lainnya',
+                    'amount' => $todayOperational + $todayOtherExpense,
+                    'percentage' => $pctOperational,
+                    'color' => '#FB7185',
+                    'stroke_length' => $strokeOperational,
+                    'stroke_offset' => -($strokeRestock + $strokeSalary),
+                ],
                 'retained' => [
-                    'label' => 'Sisa Kas Omzet H-1',
-                    'amount' => $sisaKasH1,
+                    'label' => 'Sisa Kas (Modal + Omset)',
+                    'amount' => max(0, $netBalanceToday),
                     'percentage' => $pctRetained,
-                    'color' => '#34D399', // Pastel Emerald Mint
+                    'color' => '#34D399',
                     'stroke_length' => $strokeRetained,
-                    'stroke_offset' => -($strokeRestock + $strokeOperational),
+                    'stroke_offset' => -($strokeRestock + $strokeSalary + $strokeOperational),
                 ],
                 'circumference' => $circumference,
             ],
@@ -195,7 +236,7 @@ class CashflowService
                 'reference_id' => $data['reference_id'] ?? null,
                 'description' => $data['description'],
                 'receipt_image_path' => $data['receipt_image_path'] ?? null,
-                'is_h_minus_one_deduction' => $data['is_h_minus_one_deduction'] ?? true,
+                'is_h_minus_one_deduction' => $data['is_h_minus_one_deduction'] ?? false,
             ]);
         });
     }
