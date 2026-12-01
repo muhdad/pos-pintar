@@ -245,13 +245,13 @@ class EmployeeController extends Controller
     public function payPayroll(Request $request, EmployeePayroll $payroll): RedirectResponse
     {
         $validated = $request->validate([
-            'source_account' => 'nullable|string|in:CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
+            'source_account' => 'nullable|string|in:MANDIRI,BCA,CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
         ]);
 
         $paid = $this->payrollService->markAsPaid(
             $payroll,
             $request->user()?->id,
-            $validated['source_account'] ?? 'CASH_DRAWER'
+            $validated['source_account'] ?? 'MANDIRI'
         );
 
         return redirect()->route('backoffice.employees.index', ['month' => $payroll->period_month])

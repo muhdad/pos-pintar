@@ -88,10 +88,10 @@ class CashflowController extends Controller
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
         $validated = $request->validate([
-            'category' => 'required|string|in:RESTOCK_PURCHASE,OPERATIONAL,PETTY_CASH,SALARY,RENT_UTILITIES,OWNER_WITHDRAWAL,OTHER',
+            'category' => 'required|string|in:RESTOCK_PURCHASE,OPERATIONAL,PETTY_CASH,SALARY,RENT_UTILITIES,OWNER_WITHDRAWAL,TOPUP_BCA,OTHER',
             'amount' => 'required|numeric|min:1',
             'description' => 'required|string|max:255',
-            'source_account' => 'required|string|in:CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
+            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
             'transaction_date' => 'required|date',
             'receipt_image' => 'nullable|image|max:5120',
             'is_h_minus_one_deduction' => 'nullable',
@@ -140,7 +140,7 @@ class CashflowController extends Controller
             'category' => 'required|string|in:CAPITAL_IN,SALES_CASH,SALES_NON_CASH,OTHER_INCOME',
             'amount' => 'required|numeric|min:1',
             'description' => 'required|string|max:255',
-            'source_account' => 'required|string|in:CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
+            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
             'transaction_date' => 'required|date',
             'redirect_to' => 'nullable|string|in:dashboard,cashflow',
         ]);
@@ -168,13 +168,50 @@ class CashflowController extends Controller
     }
 
     /**
-     * Hapus Catatan Mutasi Kas.
+     * Top-up Saldo Rekening BCA (Modal & Belanja) dari Rekening Mandiri (Omset).
+     */
+    public function topupBca(Request $request): RedirectResponse
+    {
+        $tenant = $request->user()?->tenant ?? Tenant::first();
+        $outlet = $tenant?->outlets()->first() ?? Outlet::first();
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:1',
+            'transaction_date' => 'required|date',
+            'description' => 'nullable|string|max:200',
+            'redirect_to' => 'nullable|string|in:dashboard,cashflow',
+        ]);
+
+        $this->cashflowService->transferMandiriToBca(
+            $tenant->id,
+            $outlet->id,
+            $request->user()?->id,
+            $validated
+        );
+
+        $targetRoute = ($validated['redirect_to'] ?? 'cashflow') === 'dashboard'
+            ? 'dashboard'
+            : 'backoffice.cashflow.index';
+
+        return redirect()->route($targetRoute)
+            ->with('status', 'Topup modal ke BCA sebesar Rp ' . number_format($validated['amount'], 0, ',', '.') . ' dari rekening Mandiri berhasil dicatat!');
+    }
+
+    /**
+     * Hapus Catatan Mutasi Kas (beserta pasangan transfer internal jika TOPUP-*).
      */
     public function destroy(Request $request, Cashflow $cashflow): RedirectResponse
     {
         $desc = $cashflow->description;
         $amount = $cashflow->amount;
-        $cashflow->delete();
+
+        if (! empty($cashflow->reference_id) && str_starts_with((string) $cashflow->reference_id, 'TOPUP-')) {
+            Cashflow::where('outlet_id', $cashflow->outlet_id)
+                ->where('reference_id', $cashflow->reference_id)
+                ->delete();
+        } else {
+            $cashflow->delete();
+        }
 
         $targetRoute = $request->input('redirect_to') === 'dashboard'
             ? 'dashboard'
@@ -232,15 +269,17 @@ class CashflowController extends Controller
         ];
 
         $categoryLabels = [
-            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku (Restock)',
-            'OPERATIONAL' => 'Operasional Resto',
-            'SALARY' => 'Bayar Gaji Karyawan',
-            'PETTY_CASH' => 'Kas Kecil Kasir',
-            'CAPITAL_IN' => 'Modal Awal / Tambahan Modal',
-            'CAPITAL_INJECTION' => 'Modal Awal / Tambahan Modal',
-            'SALES_CASH' => 'Penjualan Tunai',
-            'SALES_NON_CASH' => 'Penjualan QRIS / Non-Tunai',
+            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku (BCA)',
+            'OPERATIONAL' => 'Operasional Resto (Mandiri)',
+            'SALARY' => 'Bayar Gaji Karyawan (Mandiri)',
+            'TOPUP_BCA' => 'Topup Modal Mandiri -> BCA',
+            'PETTY_CASH' => 'Kas Kecil',
+            'CAPITAL_IN' => 'Modal Awal (BCA)',
+            'CAPITAL_INJECTION' => 'Modal Awal (BCA)',
+            'SALES_CASH' => 'Setoran Penjualan Tunai (Mandiri)',
+            'SALES_NON_CASH' => 'Penjualan QRIS / Non-Tunai (Mandiri)',
             'SALES_DEPOSIT' => 'Setoran Penjualan Kasir',
+            'OWNER_WITHDRAWAL' => 'Penarikan Split / Prive (Mandiri)',
             'OTHER_INCOME' => 'Pemasukan Lainnya',
             'OTHER_EXPENSE' => 'Pengeluaran Lainnya',
         ];

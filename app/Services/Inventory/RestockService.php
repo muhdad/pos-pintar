@@ -277,12 +277,12 @@ class RestockService
                 'type' => 'OUTFLOW',
                 'category' => 'RESTOCK_PURCHASE',
                 'amount' => (float) $data['amount'],
-                'source_account' => $data['source_account'] ?? 'CASH_DRAWER',
+                'source_account' => $data['source_account'] ?? 'BCA',
                 'transaction_date' => $data['transaction_date'] ?? Carbon::today()->toDateString(),
                 'reference_id' => $supplier,
                 'description' => mb_substr($description, 0, 255),
                 'receipt_image_path' => $data['receipt_image_path'] ?? null,
-                'is_h_minus_one_deduction' => true,
+                'is_h_minus_one_deduction' => false,
             ]);
         });
     }

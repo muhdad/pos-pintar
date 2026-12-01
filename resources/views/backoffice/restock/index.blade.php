@@ -5,7 +5,7 @@
         itemName: '',
         amount: '',
         supplierName: '',
-        sourceAccount: 'CASH_DRAWER',
+        sourceAccount: 'BCA',
         transactionDate: '{{ date('Y-m-d') }}',
         notes: '',
         previewUrl: null,
@@ -197,9 +197,8 @@
                                     x-model="sourceAccount"
                                     required
                                     class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 bg-white focus:ring-emerald-400 focus:border-emerald-400">
-                                <option value="CASH_DRAWER">Laci Kasir (Cash Drawer)</option>
-                                <option value="BANK_ACCOUNT">Transfer Bank / QRIS</option>
-                                <option value="PETTY_CASH">Kas Kecil (Petty Cash)</option>
+                                <option value="BCA">Rekening BCA (Modal &amp; Belanja)</option>
+                                <option value="MANDIRI">Rekening Mandiri (Omset &amp; Ops)</option>
                             </select>
                         </div>
                     </div>
@@ -317,7 +316,7 @@
                                                 <span class="font-mono">{{ $item->transaction_date ? $item->transaction_date->format('d/m/Y') : '-' }}</span>
                                                 <span>•</span>
                                                 <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-medium text-[10px]">
-                                                    {{ $item->source_account === 'CASH_DRAWER' ? 'Laci Kasir' : ($item->source_account === 'BANK_ACCOUNT' ? 'Transfer Bank' : 'Kas Kecil') }}
+                                                    {{ \App\Services\Finance\CashflowService::resolveEffectiveAccount($item->source_account, $item->category) === 'BCA' ? 'Rekening BCA' : 'Rekening Mandiri' }}
                                                 </span>
                                                 @if ($item->reference_id)
                                                     <span>• Toko: <strong class="text-slate-700">{{ $item->reference_id }}</strong></span>

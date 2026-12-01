@@ -113,10 +113,10 @@ class RevisionFeaturesTest extends TestCase
         $this->assertEquals($daysInMonth, (float) $payroll->days_worked);
         $this->assertEquals($expectedSalary, (float) $payroll->total_salary);
 
-        // 4. Bayar gaji dan pastikan tidak double-count pada perhitungan net profit & split
+        // 4. Bayar gaji dari Mandiri dan pastikan tidak double-count & Restock di BCA tidak memotong Nett Mandiri
         $this->actingAs($this->owner)
             ->post(route('backoffice.employees.payrolls.pay', $payroll->id), [
-                'source_account' => 'CASH_DRAWER',
+                'source_account' => 'MANDIRI',
             ])
             ->assertRedirect();
 
@@ -130,7 +130,9 @@ class RevisionFeaturesTest extends TestCase
             $periodMonth
         );
 
-        $expectedNet = 10000000 - 2000000 - $expectedSalary;
+        // Nett Mandiri = Omset (10jt) - Gaji Bulanan (tanpa dipotong restock BCA 2jt)
+        $expectedNet = 10000000 - $expectedSalary;
+        $this->assertEquals(2000000.0, $summary['restock_expense']);
         $this->assertEquals($expectedSalary, $summary['employee_payroll']);
         $this->assertEquals(0.0, $summary['operational_expense']);
         $this->assertEquals($expectedNet, $summary['net_profit']);
@@ -449,7 +451,7 @@ class RevisionFeaturesTest extends TestCase
             'is_h_minus_one_deduction' => false,
         ]);
 
-        // 0. Suntik modal pada 30 November 2026 (awal buku Desember) lewat Rekening Bank
+        // 0. Suntik modal pada 30 November 2026 (dipakai belanja 1 Des) masuk ke Rekening BCA
         \App\Models\Cashflow::create([
             'tenant_id' => $this->tenant->id,
             'outlet_id' => $this->outlet->id,
@@ -457,19 +459,19 @@ class RevisionFeaturesTest extends TestCase
             'type' => 'INFLOW',
             'category' => 'CAPITAL_IN',
             'amount' => 1000000,
-            'source_account' => 'BANK_ACCOUNT',
+            'source_account' => 'BCA',
             'transaction_date' => '2026-11-30',
             'description' => 'Suntik modal belanja untuk tgl 1',
             'is_h_minus_one_deduction' => false,
         ]);
 
-        // 1. Owner mencatat Modal Awal hari ini langsung dari modal Dashboard ke Laci Kasir
+        // 1. Owner mencatat Modal Awal hari ini ke Rekening BCA langsung dari modal Dashboard
         $this->actingAs($this->owner)
             ->post('/backoffice/cashflow/income', [
                 'category' => 'CAPITAL_IN',
                 'amount' => 500000,
                 'description' => 'Modal awal harian toko',
-                'source_account' => 'CASH_DRAWER',
+                'source_account' => 'BCA',
                 'transaction_date' => now()->toDateString(),
                 'redirect_to' => 'dashboard',
             ])
@@ -479,10 +481,12 @@ class RevisionFeaturesTest extends TestCase
             'outlet_id' => $this->outlet->id,
             'type' => 'INFLOW',
             'category' => 'CAPITAL_IN',
+            'source_account' => 'BCA',
             'amount' => 500000,
         ]);
 
-        // 2. Buat Order tunai hari ini (Gross Rp 300.000), Restock hari ini (Rp 120.000), dan Bayar Gaji hari ini (Rp 80.000)
+        // 2. Buat Order hari ini (Gross Rp 300.000 -> Mandiri), Restock hari ini (Rp 120.000 -> BCA),
+        //    Bayar Gaji hari ini (Rp 80.000 -> Mandiri), dan Topup BCA dari Mandiri (Rp 50.000)
         \App\Models\Order::create([
             'id' => (string) \Illuminate\Support\Str::uuid(),
             'tenant_id' => $this->tenant->id,
@@ -503,7 +507,7 @@ class RevisionFeaturesTest extends TestCase
             'type' => 'OUTFLOW',
             'category' => 'RESTOCK_PURCHASE',
             'amount' => 120000,
-            'source_account' => 'CASH_DRAWER',
+            'source_account' => 'BCA',
             'transaction_date' => now()->toDateString(),
             'description' => 'Belanja daging & sayur hari ini',
             'is_h_minus_one_deduction' => false,
@@ -516,24 +520,33 @@ class RevisionFeaturesTest extends TestCase
             'type' => 'OUTFLOW',
             'category' => 'SALARY',
             'amount' => 80000,
-            'source_account' => 'CASH_DRAWER',
+            'source_account' => 'MANDIRI',
             'transaction_date' => now()->toDateString(),
             'description' => 'Bayar gaji harian kasir',
             'is_h_minus_one_deduction' => false,
         ]);
 
-        // 3. Verifikasi Dashboard menampilkan Saldo Rekening & Cash Kasir, Modal Keseluruhan lintas bulan, 5 pilar & tanpa tanda minus
+        $this->actingAs($this->owner)
+            ->post('/backoffice/cashflow/topup-bca', [
+                'amount' => 50000,
+                'transaction_date' => now()->toDateString(),
+                'description' => 'Topup kas modal BCA',
+                'redirect_to' => 'dashboard',
+            ])
+            ->assertRedirect(route('dashboard'));
+
+        // 3. Verifikasi Dashboard menampilkan Saldo BCA & Mandiri, Modal BCA, 5 pilar & tanpa tanda minus
         $dashboardRes = $this->actingAs($this->owner)->get('/dashboard');
         $dashboardRes->assertOk();
-        $dashboardRes->assertSee('Saldo Rekening Bank');
-        $dashboardRes->assertSee('Saldo Cash di Kasir');
-        $dashboardRes->assertSee('Total Saldo Keseluruhan');
-        $dashboardRes->assertSee('Modal Keseluruhan');
+        $dashboardRes->assertSee('Saldo Rekening BCA');
+        $dashboardRes->assertSee('Saldo Rekening Mandiri');
+        $dashboardRes->assertSee('Total Saldo (BCA + Mandiri)');
+        $dashboardRes->assertSee('Modal Awal (BCA)');
         $dashboardRes->assertSee('Suntik modal belanja untuk tgl 1');
-        $dashboardRes->assertSee('1.500.000'); // Total Modal Keseluruhan (1jt tgl 30/31 + 500rb hari ini)
-        $dashboardRes->assertSee('1.000.000'); // Saldo Rekening Bank
-        $dashboardRes->assertSee('600.000'); // Saldo Cash di Kasir (500rb modal + 300rb cash - 120rb - 80rb)
-        $dashboardRes->assertSee('1.600.000'); // Total Saldo Keseluruhan (1jt + 600rb)
+        $dashboardRes->assertSee('1.550.000'); // Modal + Topup BCA (1jt + 500rb + 50rb)
+        $dashboardRes->assertSee('1.430.000'); // Saldo BCA (1.550.000 - 120.000 restock)
+        $dashboardRes->assertSee('170.000'); // Saldo Mandiri & Nett Mandiri (300rb - 80rb gaji - 50rb topup BCA)
+        $dashboardRes->assertSee('1.600.000'); // Total Saldo (BCA 1.430.000 + Mandiri 170.000)
         $dashboardRes->assertSee('Omset Hari Ini');
         $dashboardRes->assertSee('Restock Hari Ini');
         $dashboardRes->assertSee('Bayar Gaji');
@@ -550,13 +563,13 @@ class RevisionFeaturesTest extends TestCase
         $dashboardRes->assertDontSee('Bagi Hasil Kemarin (H-1)');
         $dashboardRes->assertDontSee('Omset Kemarin (H-1)');
 
-        // 4. Verifikasi Arus Kas (Cashflow) memakai Saldo Rekening/Cash, Modal Keseluruhan & Nett/Gross tanpa H-1
+        // 4. Verifikasi Arus Kas (Cashflow) memakai Saldo BCA & Mandiri + Nett/Gross Mandiri tanpa H-1
         $cashflowRes = $this->actingAs($this->owner)->get('/backoffice/cashflow');
         $cashflowRes->assertOk();
-        $cashflowRes->assertSee('Saldo Rekening Bank');
-        $cashflowRes->assertSee('Saldo Cash di Kasir');
-        $cashflowRes->assertSee('Modal Keseluruhan');
-        $cashflowRes->assertSee('1.500.000');
+        $cashflowRes->assertSee('Saldo Rekening BCA');
+        $cashflowRes->assertSee('Saldo Rekening Mandiri');
+        $cashflowRes->assertSee('1.430.000');
+        $cashflowRes->assertSee('170.000');
         $cashflowRes->assertSee('1.600.000');
         $cashflowRes->assertSee('Omset Hari Ini');
         $cashflowRes->assertSeeInOrder(['Restock Hari Ini', 'Rp 120.000', 'Bayar Gaji', 'Rp 80.000']);

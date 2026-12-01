@@ -88,31 +88,37 @@ class PayrollService
         $periodDisplay = Carbon::createFromFormat('Y-m', $periodMonth);
         [$periodStart, $periodEnd] = CashflowService::resolvePeriodBounds($periodMonth);
 
-        // 1. Omset Kotor Bulan Ini
+        // 1. Omset Kotor Bulan Ini (Masuk Rekening Mandiri)
         $monthRevenue = (float) Order::where('tenant_id', $tenantId)
             ->whereBetween('created_at', [$periodStart->copy()->startOfDay(), $periodEnd->copy()->endOfDay()])
             ->whereIn('status', ['PAID', 'paid', 'COMPLETED'])
             ->sum('final_amount');
 
-        // 2. Total Pengeluaran Restock Bahan Bulan Ini
-        $monthRestockExpense = (float) Cashflow::where('outlet_id', $outletId)
+        // 2. Total Pengeluaran Restock Bahan Bulan Ini (Memotong Rekening Modal BCA)
+        $monthOutflows = Cashflow::where('outlet_id', $outletId)
             ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
             ->where('type', 'OUTFLOW')
+            ->get();
+
+        $monthRestockExpense = (float) $monthOutflows
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
 
-        // 3. Pengeluaran Operasional Lain (Exclude RESTOCK_PURCHASE dan payroll PAYROLL-* agar tidak double-count)
-        $monthOperationalExpense = (float) Cashflow::where('outlet_id', $outletId)
-            ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
-            ->where('type', 'OUTFLOW')
-            ->where('category', '!=', 'RESTOCK_PURCHASE')
-            ->where(function ($q) {
-                $q->whereNull('reference_id')
-                    ->orWhere('reference_id', 'not like', 'PAYROLL-%');
+        // 3. Pengeluaran Mandiri (Operasional & Topup BCA; exclude RESTOCK_PURCHASE di BCA, PAYROLL-*, & OWNER_WITHDRAWAL)
+        $monthOperationalExpense = (float) $monthOutflows
+            ->filter(function ($cf) {
+                if (! empty($cf->reference_id) && str_starts_with((string) $cf->reference_id, 'PAYROLL-')) {
+                    return false;
+                }
+                if ($cf->category === 'OWNER_WITHDRAWAL') {
+                    return false;
+                }
+
+                return CashflowService::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI';
             })
             ->sum('amount');
 
-        // 4. Total Gaji Karyawan Bulanan (Akumulasi Hari Masuk x Uang Harian)
+        // 4. Total Gaji Karyawan Bulanan (Akumulasi Hari Masuk x Uang Harian, dibayar per bulan dari Mandiri)
         if ($this->ensureTablesExist()) {
             $payrolls = EmployeePayroll::where('outlet_id', $outletId)
                 ->where('period_month', $periodMonth)
@@ -128,8 +134,8 @@ class PayrollService
             $unpaidEmployeePayroll = 0.0;
         }
 
-        // 5. Total Semua Pengeluaran & Laba Bersih Siap Split Pemilik Usaha
-        $totalExpense = $monthRestockExpense + $monthOperationalExpense + $totalEmployeePayroll;
+        // 5. Nett & Split Pemilik Usaha (di Rekening Mandiri = Omset - Operasional/Topup BCA - Gaji Karyawan)
+        $totalExpense = $monthOperationalExpense + $totalEmployeePayroll;
         $netProfit = $monthRevenue - $totalExpense;
 
         $splitPengelola = round(max(0, $netProfit) * 0.5);
@@ -247,7 +253,7 @@ class PayrollService
     /**
      * Tandai gaji bulan ini SUDAH DIBAYAR dan catat mutasi kas (OUTFLOW SALARY) tanpa duplikasi.
      */
-    public function markAsPaid(EmployeePayroll $payroll, ?int $userId, string $sourceAccount = 'CASH_DRAWER'): EmployeePayroll
+    public function markAsPaid(EmployeePayroll $payroll, ?int $userId, string $sourceAccount = 'MANDIRI'): EmployeePayroll
     {
         return DB::transaction(function () use ($payroll, $userId, $sourceAccount) {
             $payroll->loadMissing('employee');

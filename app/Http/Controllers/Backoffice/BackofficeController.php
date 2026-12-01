@@ -112,36 +112,33 @@ class BackofficeController extends Controller
             }
         }
 
-        // 1. Ringkasan Hari Ini (Modal Awal, Omset Hari Ini / Gross, Restock Hari Ini, Bayar Gaji, Nett)
+        // 1. Ringkasan Hari Ini (Modal BCA, Omset Mandiri / Gross, Restock BCA, Gaji & Operasional Mandiri, Nett Mandiri)
         $todayStr = Carbon::today()->toDateString();
         $todayRevenue = (float) ($metrics['financial']['total_revenue'] ?? 0);
 
         $todayModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
             ->whereDate('transaction_date', $todayStr)
             ->where('type', 'INFLOW')
-            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION', 'TOPUP_BCA'])
             ->sum('amount');
 
-        $todayRestockExpense = (float) Cashflow::where('outlet_id', $outlet->id)
+        $todayOutflows = Cashflow::where('outlet_id', $outlet->id)
             ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
-            ->where('category', 'RESTOCK_PURCHASE')
-            ->sum('amount');
+            ->get();
 
-        $todaySalaryExpense = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereDate('transaction_date', $todayStr)
-            ->where('type', 'OUTFLOW')
-            ->where('category', 'SALARY')
-            ->sum('amount');
+        $todayRestockExpense = (float) $todayOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
+        $todaySalaryExpense = (float) $todayOutflows->where('category', 'SALARY')->sum('amount');
+        $todayTopupBcaExpense = (float) $todayOutflows->where('category', 'TOPUP_BCA')->sum('amount');
+        $todayOtherExpense = (float) $todayOutflows->filter(function ($cf) {
+            return CashflowService::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI'
+                && ! in_array($cf->category, ['SALARY', 'TOPUP_BCA', 'OWNER_WITHDRAWAL'], true);
+        })->sum('amount');
 
-        $todayOtherExpense = (float) Cashflow::where('outlet_id', $outlet->id)
-            ->whereDate('transaction_date', $todayStr)
-            ->where('type', 'OUTFLOW')
-            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY'])
-            ->sum('amount');
-
-        $todayTotalOutflow = $todayRestockExpense + $todaySalaryExpense + $todayOtherExpense;
-        $todayNetRevenue = $todayRevenue - $todayTotalOutflow;
+        // Pengurang Nett di Mandiri hari ini = Gaji + Operasional Mandiri + Topup BCA
+        $todayMandiriOutflow = $todaySalaryExpense + $todayTopupBcaExpense + $todayOtherExpense;
+        $todayTotalOutflow = $todayRestockExpense + $todayMandiriOutflow;
+        $todayNetRevenue = $todayRevenue - $todayMandiriOutflow;
         $todayCashBalance = $todayModalAwal + $todayNetRevenue;
 
         $todaySummary = [
@@ -149,7 +146,9 @@ class BackofficeController extends Controller
             'gross' => $todayRevenue,
             'restock' => $todayRestockExpense,
             'salary' => $todaySalaryExpense,
+            'topup_bca' => $todayTopupBcaExpense,
             'other_expense' => $todayOtherExpense,
+            'mandiri_outflow' => $todayMandiriOutflow,
             'total_outflow' => $todayTotalOutflow,
             'nett' => $todayNetRevenue,
             'cash_balance' => $todayCashBalance,
@@ -254,6 +253,7 @@ class BackofficeController extends Controller
             'todayModalAwal',
             'todayRestockExpense',
             'todaySalaryExpense',
+            'todayTopupBcaExpense',
             'todayOtherExpense',
             'todayNetRevenue',
             'todayCashBalance',
@@ -333,12 +333,12 @@ class BackofficeController extends Controller
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
             'Periode Laporan' => $periodDisplay->translatedFormat('F Y'),
-            'Total Modal Awal Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
-            'Total Omset Kotor / Gross (MTD)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
-            'Total Belanja Restock Bahan' => '-Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
-            'Biaya Operasional Lain' => '-Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
-            'Total Bayar Gaji Karyawan' => '-Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
-            'Pendapatan Bersih / Nett' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
+            'Modal & Topup BCA Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
+            'Total Belanja Restock (BCA)' => 'Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
+            'Total Omset Kotor / Gross (Mandiri)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
+            'Operasional & Topup BCA (Mandiri)' => 'Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
+            'Total Bayar Gaji Karyawan (Mandiri)' => 'Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
+            'Pendapatan Bersih / Nett (Mandiri)' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
             'Total Transaksi Bulan Ini' => number_format($totalMonthOrders, 0, ',', '.') . ' Pesanan',
             'Bagi Hasil 50% Pengelola (Nett)' => 'Rp ' . number_format($splitNetPengelolaMonth, 0, ',', '.'),
             'Bagi Hasil 50% Pemodal / Owner (Nett)' => 'Rp ' . number_format($splitNetInvestorMonth, 0, ',', '.'),
@@ -954,7 +954,7 @@ class BackofficeController extends Controller
             'item_name' => 'required|string|max:180',
             'amount' => 'required|numeric|min:1',
             'supplier_name' => 'nullable|string|max:100',
-            'source_account' => 'required|string|in:CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
+            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:150',
             'receipt_image' => 'nullable|image|max:5120',
