@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 
 class CashflowService
 {
-    public const LIVE_CUTOFF_DATE = '2026-11-30';
+    public const LIVE_CUTOFF_DATE = '2026-12-01';
 
     /**
      * Periode akuntansi selalu dimulai tanggal 1 dan berganti bulan tiap tanggal 1.
@@ -259,14 +259,14 @@ class CashflowService
      * Hitung Saldo 2 Rekening Utama:
      * 1) Rekening BCA (Modal Awal + Topup BCA - Belanja & Restock)
      * 2) Rekening Mandiri (Semua Omset Penjualan - Gaji Dibayar - Operasional - Topup ke BCA - Prive Split)
-     * Mulai tanggal cutoff live (30 Nov 2026) agar topup 30 Nov tetap terhitung & data tes lama terabaikan.
+     * Mulai tanggal cutoff live (1 Des 2026) agar selaras dengan pembukaan buku tanggal 1 & data lama sebelum 1 Des terabaikan.
      */
     public function getAccountAndCapitalSummary(string $outletId): array
     {
         $cutoffDateStr = self::LIVE_CUTOFF_DATE;
         $cutoffStart = Carbon::parse($cutoffDateStr)->startOfDay();
 
-        // 1. Seluruh Mutasi Cashflow sejak cutoff live (30 Nov 2026)
+        // 1. Seluruh Mutasi Cashflow sejak cutoff live (1 Des 2026)
         $allCashflows = Cashflow::where('outlet_id', $outletId)
             ->whereDate('transaction_date', '>=', $cutoffDateStr)
             ->with('user')

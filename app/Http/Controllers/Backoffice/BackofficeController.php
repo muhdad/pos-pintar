@@ -154,7 +154,7 @@ class BackofficeController extends Controller
             'cash_balance' => $todayCashBalance,
         ];
 
-        // 2. Omset & Modal Bulan Terpilih (Khusus Desember 2026 dimulai sejak 30 Nov 2026)
+        // 2. Omset & Modal Bulan Terpilih (Mulai Tanggal 1 s/d Akhir Bulan)
         $startOfMonth = $periodStart->copy()->startOfDay();
         $endOfMonth = $isCurrentMonth ? Carbon::now()->endOfDay() : $periodEnd->copy()->endOfDay();
         $monthOrders = Order::where('tenant_id', $tenant->id)

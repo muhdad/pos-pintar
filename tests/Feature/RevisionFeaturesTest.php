@@ -422,36 +422,36 @@ class RevisionFeaturesTest extends TestCase
 
     public function test_dashboard_and_cashflow_use_modal_awal_and_nett_gross_without_h1_deduction(): void
     {
-        // -1. Data testing lama sebelum 30 Nov 2026 TIDAK boleh ikut tertarik ke Desember / Saldo Akun
+        // -1. Data sebelum 1 Des 2026 (misal 30 Nov) TIDAK boleh ikut tertarik ke saldo rekening Desember
         $oldTestOrder = \App\Models\Order::create([
             'id' => (string) \Illuminate\Support\Str::uuid(),
             'tenant_id' => $this->tenant->id,
             'outlet_id' => $this->outlet->id,
             'user_id' => $this->cashier->id,
-            'order_number' => 'ORD-TEST-NOV20',
+            'order_number' => 'ORD-TEST-NOV30',
             'status' => 'PAID',
-            'total_amount' => 5000000,
+            'total_amount' => 436000,
             'discount_amount' => 0,
             'tax_amount' => 0,
-            'final_amount' => 5000000,
+            'final_amount' => 436000,
         ]);
-        $oldTestOrder->created_at = \Carbon\Carbon::parse('2026-11-20 12:00:00');
+        $oldTestOrder->created_at = \Carbon\Carbon::parse('2026-11-30 19:00:00');
         $oldTestOrder->save();
 
         \App\Models\Cashflow::create([
             'tenant_id' => $this->tenant->id,
             'outlet_id' => $this->outlet->id,
             'user_id' => $this->owner->id,
-            'type' => 'INFLOW',
-            'category' => 'CAPITAL_IN',
-            'amount' => 2000000,
-            'source_account' => 'BANK_ACCOUNT',
-            'transaction_date' => '2026-11-20',
-            'description' => 'Data tes lama Nov 20',
+            'type' => 'OUTFLOW',
+            'category' => 'RESTOCK_PURCHASE',
+            'amount' => 223000,
+            'source_account' => 'BCA',
+            'transaction_date' => '2026-11-30',
+            'description' => 'Data tes lama Nov 30',
             'is_h_minus_one_deduction' => false,
         ]);
 
-        // 0. Suntik modal pada 30 November 2026 (dipakai belanja 1 Des) masuk ke Rekening BCA
+        // 0. Modal awal per tanggal 1 Desember 2026 masuk ke Rekening BCA
         \App\Models\Cashflow::create([
             'tenant_id' => $this->tenant->id,
             'outlet_id' => $this->outlet->id,
@@ -460,7 +460,7 @@ class RevisionFeaturesTest extends TestCase
             'category' => 'CAPITAL_IN',
             'amount' => 1000000,
             'source_account' => 'BCA',
-            'transaction_date' => '2026-11-30',
+            'transaction_date' => '2026-12-01',
             'description' => 'Suntik modal belanja untuk tgl 1',
             'is_h_minus_one_deduction' => false,
         ]);
@@ -555,8 +555,9 @@ class RevisionFeaturesTest extends TestCase
         $dashboardRes->assertSee('Tunai Rp300.000');
         $dashboardRes->assertSee('120.000');
         $dashboardRes->assertSee('80.000');
-        $dashboardRes->assertDontSee('Data tes lama Nov 20');
-        $dashboardRes->assertDontSee('5.000.000');
+        $dashboardRes->assertDontSee('Data tes lama Nov 30');
+        $dashboardRes->assertDontSee('436.000');
+        $dashboardRes->assertDontSee('223.000');
         $dashboardRes->assertDontSee('-Rp120.000');
         $dashboardRes->assertDontSee('-Rp80.000');
         $dashboardRes->assertDontSee('Bagi Hasil Kemarin (H-1)');

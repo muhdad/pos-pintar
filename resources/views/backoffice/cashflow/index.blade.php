@@ -176,7 +176,7 @@
                     <div class="mt-1 font-mono text-xl font-bold text-white">
                         Rp {{ number_format(max(0, $cfBalances['total'] ?? 0), 0, ',', '.') }}
                     </div>
-                    <p class="text-[10px] text-stone-300 mt-0.5">Rekening BCA + Rekening Mandiri (sejak 30 Nov 2026)</p>
+                    <p class="text-[10px] text-stone-300 mt-0.5">Rekening BCA + Rekening Mandiri (sejak 1 Des 2026)</p>
                 </div>
                 <span class="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white/10 text-emerald-200">2 Rekening</span>
             </div>
