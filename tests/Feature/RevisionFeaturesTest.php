@@ -541,10 +541,9 @@ class RevisionFeaturesTest extends TestCase
         $dashboardRes->assertSee('Saldo Rekening BCA');
         $dashboardRes->assertSee('Saldo Rekening Mandiri');
         $dashboardRes->assertSee('Total Saldo (BCA + Mandiri)');
-        $dashboardRes->assertSee('Modal Awal (BCA)');
         $dashboardRes->assertSee('Suntik modal belanja untuk tgl 1');
-        $dashboardRes->assertSee('1.550.000'); // Modal + Topup BCA (1jt + 500rb + 50rb)
-        $dashboardRes->assertSee('1.430.000'); // Saldo BCA (1.550.000 - 120.000 restock)
+        $dashboardRes->assertSee('1.500.000'); // Modal Awal BCA (1jt tgl 30 Nov + 500rb hari ini)
+        $dashboardRes->assertSee('1.430.000'); // Saldo BCA (1.500.000 + 50.000 topup - 120.000 restock)
         $dashboardRes->assertSee('170.000'); // Saldo Mandiri & Nett Mandiri (300rb - 80rb gaji - 50rb topup BCA)
         $dashboardRes->assertSee('1.600.000'); // Total Saldo (BCA 1.430.000 + Mandiri 170.000)
         $dashboardRes->assertSee('Omset Hari Ini');

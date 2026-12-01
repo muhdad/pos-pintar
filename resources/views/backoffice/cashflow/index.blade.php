@@ -182,29 +182,9 @@
             </div>
         </div>
 
-        <!-- SECTION 1: 5 PILAR KEUANGAN HARIAN & BULANAN -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
-            <!-- 1. Modal Awal (BCA) -->
-            <div class="bg-white rounded-2xl border border-sky-200/80 p-4 shadow-sm flex flex-col justify-between">
-                <div>
-                    <div class="flex items-center justify-between mb-2">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Modal Awal (BCA)</span>
-                        <button type="button" @click="openIncomeModal('BCA', 'CAPITAL_IN', 'Suntik modal belanja BCA')" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 transition">+ Modal</button>
-                    </div>
-                    <div class="font-mono text-2xl font-bold text-stone-900">
-                        Rp {{ number_format($cfModalAllTime, 0, ',', '.') }}
-                    </div>
-                    <p class="text-[11px] text-stone-500 mt-1">
-                        Awal Rp {{ number_format($cfModal['capital_only'] ?? 0, 0, ',', '.') }} &bull; Topup Rp {{ number_format($cfModal['topup_from_mandiri'] ?? 0, 0, ',', '.') }}
-                    </p>
-                </div>
-                <div class="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px]">
-                    <span class="text-stone-500">Sisa Saldo BCA:</span>
-                    <span class="font-mono font-bold {{ $cfBcaBalance > 0 ? 'text-sky-700' : 'text-rose-600' }}">Rp {{ number_format(max(0, $cfBcaBalance), 0, ',', '.') }}</span>
-                </div>
-            </div>
-
-            <!-- 2. Omset Hari Ini (Mandiri) -->
+        <!-- SECTION 1: 4 PILAR OPERASIONAL HARIAN & BULANAN -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <!-- 1. Omset Hari Ini (Mandiri) -->
             <div class="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-sm flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between mb-2">

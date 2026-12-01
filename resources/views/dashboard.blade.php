@@ -199,30 +199,8 @@
         </div>
         @endif
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 {{ $canOwner ? 'xl:grid-cols-5' : 'lg:grid-cols-3' }} gap-3.5">
-            @if($canOwner)
-            <!-- 1. Modal Awal (BCA) -->
-            <div class="bg-white rounded-2xl border border-sky-200/80 p-4 shadow-xs flex flex-col justify-between">
-                <div>
-                    <div class="flex items-center justify-between">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Modal Awal (BCA)</span>
-                        <button type="button" @click="openCapitalModal('BCA', 'CAPITAL_IN', 'Isi Modal ke Rekening BCA', 'Suntik modal belanja ke rekening BCA')" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 transition">+ Isi Modal</button>
-                    </div>
-                    <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
-                        Rp{{ number_format($modalTotalAllTime, 0, ',', '.') }}
-                    </div>
-                    <span class="text-[11px] text-slate-500 mt-1 block">
-                        Suntik Awal Rp{{ number_format($modalData['capital_only'] ?? 0, 0, ',', '.') }} &bull; Topup Rp{{ number_format($modalData['topup_from_mandiri'] ?? 0, 0, ',', '.') }}
-                    </span>
-                </div>
-                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                    <span class="text-slate-500">Sisa Saldo BCA:</span>
-                    <span class="font-mono font-bold {{ $bcaBalance > 0 ? 'text-sky-700' : 'text-rose-600' }}">Rp{{ number_format(max(0, $bcaBalance), 0, ',', '.') }}</span>
-                </div>
-            </div>
-            @endif
-
-            <!-- 2. Omset Hari Ini (Mandiri) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 {{ $canOwner ? 'xl:grid-cols-4' : 'lg:grid-cols-3' }} gap-3.5">
+            <!-- 1. Omset Hari Ini (Mandiri) -->
             <div class="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">

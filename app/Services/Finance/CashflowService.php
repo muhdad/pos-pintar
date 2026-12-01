@@ -274,15 +274,14 @@ class CashflowService
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // Modal & Topup ke BCA (Lintas tanggal/bulan sehingga suntik modal tgl 30 tetap tersimpan)
+        // Modal & Topup ke BCA (Seluruh uang masuk ke BCA lintas tanggal/bulan)
         $modalRecords = $allCashflows->filter(function ($cf) {
             return $cf->type === 'INFLOW'
-                && in_array($cf->category, ['CAPITAL_IN', 'CAPITAL_INJECTION', 'TOPUP_BCA'], true)
                 && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'BCA';
         });
 
-        $modalCapitalOnly = (float) $modalRecords->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])->sum('amount');
         $modalTopupFromMandiri = (float) $modalRecords->where('category', 'TOPUP_BCA')->sum('amount');
+        $modalCapitalOnly = (float) $modalRecords->where('category', '!=', 'TOPUP_BCA')->sum('amount');
         $modalTotalAllTime = $modalCapitalOnly + $modalTopupFromMandiri;
         $modalToday = (float) $modalRecords
             ->filter(fn ($cf) => $cf->transaction_date?->toDateString() === Carbon::today()->toDateString())
@@ -294,14 +293,9 @@ class CashflowService
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->sum('final_amount');
 
-        // 3. Rekening BCA: Masuk (Modal + Topup BCA + inflow BCA lain) - Keluar (Restock + outflow BCA lain)
-        $bcaInflowOther = (float) $allCashflows->filter(function ($cf) {
-            return $cf->type === 'INFLOW'
-                && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'BCA'
-                && ! in_array($cf->category, ['CAPITAL_IN', 'CAPITAL_INJECTION', 'TOPUP_BCA'], true);
-        })->sum('amount');
-
-        $bcaTotalInflow = $modalTotalAllTime + $bcaInflowOther;
+        // 3. Rekening BCA: Masuk (Modal + Topup BCA) - Keluar (Restock + outflow BCA)
+        $bcaInflowOther = 0.0;
+        $bcaTotalInflow = $modalTotalAllTime;
         $bcaOutflowTotal = (float) $allCashflows->filter(function ($cf) {
             return $cf->type === 'OUTFLOW'
                 && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'BCA';
