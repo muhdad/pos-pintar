@@ -156,6 +156,13 @@ class PosSyncController extends Controller
         $validated = $request->validate([
             'discount_amount' => 'nullable|numeric|min:0',
             'tax_amount' => 'nullable|numeric|min:0',
+            'customer_name' => 'nullable|string|max:150',
+            'table_id' => 'nullable|string',
+            'items' => 'nullable|array',
+            'items.*.product_id' => 'required_with:items|string',
+            'items.*.quantity' => 'required_with:items|integer|min:1',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.notes' => 'nullable|string|max:255',
             'payment' => 'nullable|array',
             'payments' => 'nullable|array',
         ]);

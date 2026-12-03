@@ -33,38 +33,23 @@ class OrderService
     {
         $orderId = $payload['id'] ?? (string) Str::uuid();
 
-        // 1. Cek Idempotensi: Jika order sudah pernah disinkronkan, jangan buat ulang
+        // 1. Cek Idempotensi / Pelunasan Open Bill dari sinkronisasi offline
         $existingOrder = Order::find($orderId);
         if ($existingOrder) {
+            if (
+                in_array(strtoupper((string) $existingOrder->status), ['PENDING', 'HOLD'], true)
+                && strtoupper((string) ($payload['status'] ?? 'PAID')) === 'PAID'
+            ) {
+                return $this->settleOpenBill($existingOrder->id, $payload);
+            }
+
             return $existingOrder;
         }
 
         return DB::transaction(function () use ($payload, $orderId) {
-            $itemsData = $payload['items'] ?? [];
-            $totalAmount = 0;
-            $itemsToCreate = [];
-
-            // 2. Siapkan item dan snapshot harga jual serta HPP (unit_cost)
-            foreach ($itemsData as $item) {
-                $product = Product::with('recipes.rawMaterial')->findOrFail($item['product_id']);
-
-                $quantity = (int) ($item['quantity'] ?? 1);
-                $unitPrice = isset($item['unit_price']) ? (float) $item['unit_price'] : (float) $product->selling_price;
-                $unitCost = (float) $product->cogs; // Snapshot HPP (AGENTS.md Rule 3)
-                $subtotal = $unitPrice * $quantity;
-                $totalAmount += $subtotal;
-
-                $itemsToCreate[] = [
-                    'id' => (string) Str::uuid(),
-                    'product_id' => $product->id,
-                    'quantity' => $quantity,
-                    'unit_price' => $unitPrice,
-                    'unit_cost' => $unitCost,
-                    'subtotal' => $subtotal,
-                    'notes' => $item['notes'] ?? null,
-                    'product' => $product,
-                ];
-            }
+            $prepared = $this->prepareItemsData($payload['items'] ?? []);
+            $totalAmount = $prepared['total_amount'];
+            $itemsToCreate = $prepared['items'];
 
             $discountAmount = (float) ($payload['discount_amount'] ?? 0);
             $taxAmount = (float) ($payload['tax_amount'] ?? 0);
@@ -128,31 +113,7 @@ class OrderService
             }
 
             // 5. Simpan Payment jika ada (Dukungan Single & Multi-Payment / Split Payment)
-            if (! empty($payload['payments']) && is_array($payload['payments'])) {
-                foreach ($payload['payments'] as $p) {
-                    if ((float) ($p['amount'] ?? 0) > 0) {
-                        Payment::create([
-                            'id' => (string) Str::uuid(),
-                            'order_id' => $order->id,
-                            'method' => strtoupper($p['method'] ?? 'CASH'),
-                            'amount' => (float) ($p['amount'] ?? 0),
-                            'status' => strtoupper($p['status'] ?? 'SETTLED'),
-                            'reference_no' => $p['reference_no'] ?? null,
-                            'paid_at' => $p['paid_at'] ?? now(),
-                        ]);
-                    }
-                }
-            } elseif (! empty($payload['payment'])) {
-                Payment::create([
-                    'id' => (string) Str::uuid(),
-                    'order_id' => $order->id,
-                    'method' => strtoupper($payload['payment']['method'] ?? 'CASH'),
-                    'amount' => $payload['payment']['amount'] ?? $finalAmount,
-                    'status' => strtoupper($payload['payment']['status'] ?? 'SETTLED'),
-                    'reference_no' => $payload['payment']['reference_no'] ?? null,
-                    'paid_at' => $payload['payment']['paid_at'] ?? now(),
-                ]);
-            }
+            $this->createPaymentsForOrder($order, $payload);
 
             // 6. Pemotongan stok bahan baku resep (BOM) otomatis
             $this->inventoryDeductionService->deductForOrder($order);
@@ -278,10 +239,23 @@ class OrderService
     }
 
     /**
-     * Simpan pesanan gantung (Hold Order / Open Bill) untuk pelanggan makan dulu bayar nanti.
+     * Simpan pesanan gantung (Hold Order / Open Bill) atau perbarui item Open Bill yang sudah ada.
      */
     public function holdOrder(array $payload): Order
     {
+        if (! empty($payload['id'])) {
+            $existingOrder = Order::find($payload['id']);
+            if ($existingOrder) {
+                if (in_array(strtoupper((string) $existingOrder->status), ['PENDING', 'HOLD'], true)) {
+                    return DB::transaction(function () use ($existingOrder, $payload) {
+                        return $this->replaceOrderItemsAndTotals($existingOrder, $payload);
+                    });
+                }
+
+                return $existingOrder;
+            }
+        }
+
         $payload['status'] = 'PENDING';
         $payload['payment'] = null; // Belum dibayar
         $payload['payments'] = null;
@@ -302,58 +276,49 @@ class OrderService
     }
 
     /**
-     * Pelunasan pesanan Open Bill yang telah selesai makan.
+     * Pelunasan pesanan Open Bill yang telah selesai makan (mendukung tambah/ubah item saat bayar).
      */
     public function settleOpenBill(string $orderId, array $paymentPayload): Order
     {
         return DB::transaction(function () use ($orderId, $paymentPayload) {
-            $order = Order::findOrFail($orderId);
+            $order = Order::with('items.product.recipes.rawMaterial')->findOrFail($orderId);
 
-            $updateFields = [
-                'status' => 'PAID',
-            ];
+            // Idempotensi: jangan buat pembayaran ganda jika sudah lunas
+            if (strtoupper((string) $order->status) === 'PAID') {
+                return $order->fresh(['items.product', 'table', 'payments']);
+            }
 
-            if (array_key_exists('discount_amount', $paymentPayload)) {
-                $discountAmount = max(0, (float) $paymentPayload['discount_amount']);
+            if (! empty($paymentPayload['items']) && is_array($paymentPayload['items'])) {
+                $order = $this->replaceOrderItemsAndTotals($order, $paymentPayload);
+            } else {
+                $discountAmount = array_key_exists('discount_amount', $paymentPayload)
+                    ? max(0, (float) $paymentPayload['discount_amount'])
+                    : (float) $order->discount_amount;
                 $taxAmount = array_key_exists('tax_amount', $paymentPayload)
                     ? max(0, (float) $paymentPayload['tax_amount'])
                     : (float) $order->tax_amount;
-                $updateFields['discount_amount'] = $discountAmount;
-                $updateFields['tax_amount'] = $taxAmount;
-                $updateFields['final_amount'] = max(0, (float) $order->total_amount - $discountAmount + $taxAmount);
-            }
 
-            $order->update($updateFields);
-
-            // Simpan pembayaran
-            if (! empty($paymentPayload['payments']) && is_array($paymentPayload['payments'])) {
-                foreach ($paymentPayload['payments'] as $p) {
-                    if ((float) ($p['amount'] ?? 0) > 0) {
-                        Payment::create([
-                            'id' => (string) Str::uuid(),
-                            'order_id' => $order->id,
-                            'method' => strtoupper($p['method'] ?? 'CASH'),
-                            'amount' => (float) ($p['amount'] ?? 0),
-                            'status' => 'SETTLED',
-                            'reference_no' => $p['reference_no'] ?? null,
-                            'paid_at' => now(),
-                        ]);
-                    }
-                }
-            } elseif (! empty($paymentPayload['payment'])) {
-                Payment::create([
-                    'id' => (string) Str::uuid(),
-                    'order_id' => $order->id,
-                    'method' => strtoupper($paymentPayload['payment']['method'] ?? 'CASH'),
-                    'amount' => $paymentPayload['payment']['amount'] ?? $order->final_amount,
-                    'status' => 'SETTLED',
-                    'reference_no' => $paymentPayload['payment']['reference_no'] ?? null,
-                    'paid_at' => now(),
+                $order->update([
+                    'discount_amount' => $discountAmount,
+                    'tax_amount' => $taxAmount,
+                    'final_amount' => max(0, (float) $order->total_amount - $discountAmount + $taxAmount),
                 ]);
             }
 
-            // Bebaskan meja
-            if (! empty($order->table_id)) {
+            $oldTableId = $order->table_id;
+            $order->update(['status' => 'PAID']);
+
+            // Simpan pembayaran berdasarkan nominal akhir terbaru
+            $this->createPaymentsForOrder($order, $paymentPayload);
+
+            // Bebaskan meja lama & baru
+            if (! empty($oldTableId)) {
+                \App\Models\Table::where('id', $oldTableId)->update([
+                    'is_occupied' => false,
+                    'current_order_id' => null,
+                ]);
+            }
+            if (! empty($order->table_id) && $order->table_id !== $oldTableId) {
                 \App\Models\Table::where('id', $order->table_id)->update([
                     'is_occupied' => false,
                     'current_order_id' => null,
@@ -367,10 +332,146 @@ class OrderService
                 'description' => "Open Bill #{$order->order_number} telah dilunasi (Total: Rp" . number_format($order->final_amount, 0, ',', '.') . ")",
                 'metadata' => [
                     'order_id' => $order->id,
+                    'final_amount' => (float) $order->final_amount,
+                    'items_count' => $order->items()->count(),
                 ],
             ]);
 
-            return $order;
+            try {
+                app(AiConsultantService::class)->generateDailyReport($order->tenant_id, null, date('Y-m-d'));
+            } catch (\Throwable $e) {
+                Log::warning('Auto-refresh AI report failed after settleOpenBill: ' . $e->getMessage());
+            }
+
+            return $order->fresh(['items.product', 'table', 'payments']);
         });
+    }
+
+    /**
+     * Siapkan daftar item beserta snapshot harga jual dan HPP (unit_cost).
+     *
+     * @return array{total_amount: float, items: array<int, array<string, mixed>>}
+     */
+    protected function prepareItemsData(array $itemsData): array
+    {
+        $totalAmount = 0.0;
+        $itemsToCreate = [];
+
+        foreach ($itemsData as $item) {
+            $product = Product::with('recipes.rawMaterial')->findOrFail($item['product_id']);
+
+            $quantity = (int) ($item['quantity'] ?? 1);
+            $unitPrice = isset($item['unit_price']) ? (float) $item['unit_price'] : (float) $product->selling_price;
+            $unitCost = (float) $product->cogs;
+            $subtotal = $unitPrice * $quantity;
+            $totalAmount += $subtotal;
+
+            $itemsToCreate[] = [
+                'id' => (string) Str::uuid(),
+                'product_id' => $product->id,
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'unit_cost' => $unitCost,
+                'subtotal' => $subtotal,
+                'notes' => $item['notes'] ?? null,
+                'product' => $product,
+            ];
+        }
+
+        return [
+            'total_amount' => $totalAmount,
+            'items' => $itemsToCreate,
+        ];
+    }
+
+    /**
+     * Ganti item dan hitung ulang total Open Bill dengan pembalikan & pemotongan stok BOM.
+     */
+    protected function replaceOrderItemsAndTotals(Order $order, array $payload): Order
+    {
+        $order->loadMissing('items.product.recipes.rawMaterial');
+
+        // Kembalikan pemotongan stok item lama sebelum diganti dengan daftar item terbaru
+        if ($order->items->isNotEmpty()) {
+            $this->inventoryDeductionService->revertForOrder($order, 'Pembaruan item Open Bill');
+        }
+
+        OrderItem::where('order_id', $order->id)->delete();
+
+        $prepared = $this->prepareItemsData($payload['items'] ?? []);
+        $totalAmount = $prepared['total_amount'];
+
+        foreach ($prepared['items'] as $itemData) {
+            OrderItem::create([
+                'id' => $itemData['id'],
+                'order_id' => $order->id,
+                'product_id' => $itemData['product_id'],
+                'quantity' => $itemData['quantity'],
+                'unit_price' => $itemData['unit_price'],
+                'unit_cost' => $itemData['unit_cost'],
+                'subtotal' => $itemData['subtotal'],
+                'notes' => $itemData['notes'],
+            ]);
+        }
+
+        $discountAmount = array_key_exists('discount_amount', $payload)
+            ? max(0, (float) $payload['discount_amount'])
+            : (float) $order->discount_amount;
+        $taxAmount = array_key_exists('tax_amount', $payload)
+            ? max(0, (float) $payload['tax_amount'])
+            : (float) $order->tax_amount;
+
+        $updateData = [
+            'total_amount' => $totalAmount,
+            'discount_amount' => $discountAmount,
+            'tax_amount' => $taxAmount,
+            'final_amount' => max(0, $totalAmount - $discountAmount + $taxAmount),
+        ];
+
+        if (array_key_exists('customer_name', $payload) && ! empty($payload['customer_name'])) {
+            $updateData['customer_name'] = $payload['customer_name'];
+        }
+        if (array_key_exists('table_id', $payload)) {
+            $updateData['table_id'] = ! empty($payload['table_id']) ? $payload['table_id'] : null;
+        }
+
+        $order->update($updateData);
+
+        $freshOrder = $order->fresh('items.product.recipes.rawMaterial');
+        $this->inventoryDeductionService->deductForOrder($freshOrder);
+
+        return $freshOrder;
+    }
+
+    /**
+     * Simpan baris Payment untuk single maupun multi-payment.
+     */
+    protected function createPaymentsForOrder(Order $order, array $payload): void
+    {
+        if (! empty($payload['payments']) && is_array($payload['payments'])) {
+            foreach ($payload['payments'] as $p) {
+                if ((float) ($p['amount'] ?? 0) > 0) {
+                    Payment::create([
+                        'id' => (string) Str::uuid(),
+                        'order_id' => $order->id,
+                        'method' => strtoupper($p['method'] ?? 'CASH'),
+                        'amount' => (float) ($p['amount'] ?? 0),
+                        'status' => strtoupper($p['status'] ?? 'SETTLED'),
+                        'reference_no' => $p['reference_no'] ?? null,
+                        'paid_at' => $p['paid_at'] ?? now(),
+                    ]);
+                }
+            }
+        } elseif (! empty($payload['payment'])) {
+            Payment::create([
+                'id' => (string) Str::uuid(),
+                'order_id' => $order->id,
+                'method' => strtoupper($payload['payment']['method'] ?? 'CASH'),
+                'amount' => $payload['payment']['amount'] ?? (float) $order->final_amount,
+                'status' => strtoupper($payload['payment']['status'] ?? 'SETTLED'),
+                'reference_no' => $payload['payment']['reference_no'] ?? null,
+                'paid_at' => $payload['payment']['paid_at'] ?? now(),
+            ]);
+        }
     }
 }

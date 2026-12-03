@@ -577,4 +577,190 @@ class RevisionFeaturesTest extends TestCase
         $cashflowRes->assertDontSee('Potong H-1?');
         $cashflowRes->assertDontSee('Sisa Kas Omzet H-1');
     }
+
+    public function test_open_bill_hold_and_settle_persists_newly_added_items_and_total(): void
+    {
+        $cat = \App\Models\Category::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Menu Utama',
+        ]);
+        $soto = \App\Models\Product::create([
+            'tenant_id' => $this->tenant->id,
+            'category_id' => $cat->id,
+            'name' => 'Soto Ayam',
+            'selling_price' => 20000,
+            'cogs' => 10000,
+            'is_active' => true,
+        ]);
+        $leMineral = \App\Models\Product::create([
+            'tenant_id' => $this->tenant->id,
+            'category_id' => $cat->id,
+            'name' => 'Le Mineral Dingin',
+            'selling_price' => 5000,
+            'cogs' => 2500,
+            'is_active' => true,
+        ]);
+
+        // 1. Skenario Online Settle: Hold Rp 20.000 -> tambah Le Mineral Rp 5.000 saat bayar -> harus tersimpan Rp 25.000
+        $holdOnlineId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/hold-order', [
+                'id' => $holdOnlineId,
+                'tenant_id' => $this->tenant->id,
+                'outlet_id' => $this->outlet->id,
+                'customer_name' => 'Meja 1',
+                'discount_amount' => 0,
+                'tax_amount' => 0,
+                'items' => [[
+                    'product_id' => $soto->id,
+                    'quantity' => 1,
+                    'unit_price' => 20000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/pos/open-bills/{$holdOnlineId}/settle", [
+                'customer_name' => 'Meja 1 [DINE_IN]',
+                'discount_amount' => 0,
+                'tax_amount' => 0,
+                'items' => [
+                    [
+                        'product_id' => $soto->id,
+                        'quantity' => 1,
+                        'unit_price' => 20000,
+                    ],
+                    [
+                        'product_id' => $leMineral->id,
+                        'quantity' => 1,
+                        'unit_price' => 5000,
+                    ],
+                ],
+                'payment' => [
+                    'method' => 'CASH',
+                    'amount' => 25000,
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $holdOnlineId,
+            'status' => 'PAID',
+            'total_amount' => 25000,
+            'final_amount' => 25000,
+        ]);
+        $this->assertEquals(2, \App\Models\OrderItem::where('order_id', $holdOnlineId)->count());
+        $this->assertDatabaseHas('order_items', [
+            'order_id' => $holdOnlineId,
+            'product_id' => $leMineral->id,
+            'quantity' => 1,
+            'unit_price' => 5000,
+        ]);
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $holdOnlineId,
+            'amount' => 25000,
+            'status' => 'SETTLED',
+        ]);
+
+        // 2. Skenario Re-Hold: Hold Rp 20.000 -> hold ulang setelah tambah Le Mineral Rp 5.000 -> PENDING ter-update Rp 25.000
+        $reholdId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/hold-order', [
+                'id' => $reholdId,
+                'tenant_id' => $this->tenant->id,
+                'outlet_id' => $this->outlet->id,
+                'items' => [[
+                    'product_id' => $soto->id,
+                    'quantity' => 1,
+                    'unit_price' => 20000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/hold-order', [
+                'id' => $reholdId,
+                'tenant_id' => $this->tenant->id,
+                'outlet_id' => $this->outlet->id,
+                'items' => [
+                    [
+                        'product_id' => $soto->id,
+                        'quantity' => 1,
+                        'unit_price' => 20000,
+                    ],
+                    [
+                        'product_id' => $leMineral->id,
+                        'quantity' => 1,
+                        'unit_price' => 5000,
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $reholdId,
+            'status' => 'PENDING',
+            'total_amount' => 25000,
+            'final_amount' => 25000,
+        ]);
+        $this->assertEquals(2, \App\Models\OrderItem::where('order_id', $reholdId)->count());
+
+        // 3. Skenario Offline Sync Settle: Hold Rp 20.000 -> checkout offline lalu sync via /api/pos/sync dengan tambahan Rp 5.000
+        $offlineHoldId = (string) \Illuminate\Support\Str::uuid();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/hold-order', [
+                'id' => $offlineHoldId,
+                'tenant_id' => $this->tenant->id,
+                'outlet_id' => $this->outlet->id,
+                'items' => [[
+                    'product_id' => $soto->id,
+                    'quantity' => 1,
+                    'unit_price' => 20000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->cashier)
+            ->postJson('/api/pos/sync', [
+                'orders' => [[
+                    'id' => $offlineHoldId,
+                    'tenant_id' => $this->tenant->id,
+                    'outlet_id' => $this->outlet->id,
+                    'status' => 'PAID',
+                    'discount_amount' => 0,
+                    'tax_amount' => 0,
+                    'items' => [
+                        [
+                            'product_id' => $soto->id,
+                            'quantity' => 1,
+                            'unit_price' => 20000,
+                        ],
+                        [
+                            'product_id' => $leMineral->id,
+                            'quantity' => 1,
+                            'unit_price' => 5000,
+                        ],
+                    ],
+                    'payment' => [
+                        'method' => 'CASH',
+                        'amount' => 25000,
+                    ],
+                ]],
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true, 'synced_count' => 1]);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $offlineHoldId,
+            'status' => 'PAID',
+            'total_amount' => 25000,
+            'final_amount' => 25000,
+        ]);
+        $this->assertEquals(2, \App\Models\OrderItem::where('order_id', $offlineHoldId)->count());
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $offlineHoldId,
+            'amount' => 25000,
+            'status' => 'SETTLED',
+        ]);
+    }
 }

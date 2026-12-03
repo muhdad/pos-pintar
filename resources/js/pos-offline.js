@@ -710,7 +710,7 @@ export function posTerminal() {
                 this.currentOpenBillId = bill.id;
                 this.selectedTableId = bill.table_id || '';
                 this.selectedTableName = bill.table?.name || '';
-                this.customerName = bill.customer_name || '';
+                this.customerName = (bill.customer_name || '').replace(/\s*\[(DINE_IN|TAKE_AWAY|GOFOOD|GRABFOOD|SHOPEEFOOD)\]\s*$/i, '').trim();
                 this.discountType = 'NOMINAL';
                 this.discountInput = parseFloat(bill.discount_amount || 0);
 
@@ -829,16 +829,11 @@ export function posTerminal() {
 
                     // 1. Simpan ke IndexedDB lokal (Offline-First)
                     await posDb.orders.put(cleanOrderPayload);
-                    await posDb.sync_queue.add({
-                        entity_type: 'ORDER',
-                        payload: cleanOrderPayload,
-                        created_at: Date.now(),
-                        retry_count: 0
-                    });
 
-                    // 2. Jika merupakan pelunasan Open Bill dan online, panggil settle API
+                    let settledOnline = false;
+                    // 2. Jika merupakan pelunasan Open Bill dan online, kirim item terbaru + pembayaran ke settle API
                     if (this.currentOpenBillId && this.isOnline) {
-                        await fetch(`/api/pos/open-bills/${this.currentOpenBillId}/settle`, {
+                        const settleRes = await fetch(`/api/pos/open-bills/${this.currentOpenBillId}/settle`, {
                             method: 'POST',
                             headers: {
                                 'Accept': 'application/json',
@@ -848,11 +843,29 @@ export function posTerminal() {
                             body: JSON.stringify({
                                 discount_amount: this.discount,
                                 tax_amount: this.taxAmount,
+                                customer_name: cleanOrderPayload.customer_name,
+                                table_id: cleanOrderPayload.table_id,
+                                items: cleanOrderPayload.items,
                                 payment: paymentPayload,
                                 payments: paymentsPayload
                             })
                         });
+
+                        if (settleRes.ok) {
+                            settledOnline = true;
+                            cleanOrderPayload.sync_status = 'SYNCED';
+                            await posDb.orders.put(JSON.parse(JSON.stringify(cleanOrderPayload)));
+                        }
                         await this.fetchOpenBills();
+                    }
+
+                    if (!settledOnline) {
+                        await posDb.sync_queue.add({
+                            entity_type: 'ORDER',
+                            payload: cleanOrderPayload,
+                            created_at: Date.now(),
+                            retry_count: 0
+                        });
                     }
 
                     // 3. Potong stok bahan baku lokal secara optimis (BOM)
@@ -868,8 +881,8 @@ export function posTerminal() {
                         }
                     }
 
-                    // 4. Sinkronisasikan ke backend Laravel di background (Asinkron 0ms tanpa memblokir kasir)
-                    if (this.isOnline && !this.currentOpenBillId) {
+                    // 4. Sinkronisasikan ke backend Laravel di background (untuk order baru atau jika settle online gagal)
+                    if (this.isOnline && !settledOnline) {
                         setTimeout(() => {
                             this.syncOfflineQueue();
                         }, 50);
