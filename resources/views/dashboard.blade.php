@@ -14,13 +14,12 @@
 
     <div x-data="{
         modalAwalOpen: false,
-        topupBcaOpen: false,
         modalCategory: 'CAPITAL_IN',
-        modalAccount: 'BCA',
-        modalTitle: 'Catat Modal / Saldo Rekening',
-        modalDesc: 'Modal awal belanja di rekening BCA',
-        openCapitalModal(account = 'BCA', category = 'CAPITAL_IN', title = 'Catat Modal / Saldo Rekening', desc = 'Modal awal belanja di rekening BCA') {
-            this.modalAccount = account;
+        modalAccount: 'MANDIRI',
+        modalTitle: 'Catat Modal / Saldo Mandiri',
+        modalDesc: 'Modal awal / suntik modal di rekening Mandiri',
+        openCapitalModal(account = 'MANDIRI', category = 'CAPITAL_IN', title = 'Catat Modal / Saldo Mandiri', desc = 'Modal awal / suntik modal di rekening Mandiri') {
+            this.modalAccount = 'MANDIRI';
             this.modalCategory = category;
             this.modalTitle = title;
             this.modalDesc = desc;
@@ -34,7 +33,7 @@
                     Soto Lamongan Lestari — Ringkasan Kas & Bagi Hasil
                 </h1>
                 <p class="text-xs text-slate-500 mt-0.5">
-                    Rekening BCA (Modal &amp; Restock) &bull; Rekening Mandiri (Omset, Gaji Bulanan, Topup BCA, &amp; Split Pemilik).
+                    1 Rekening Utama: <strong>Rekening Mandiri</strong> (Modal Awal, Omset, Restock, Gaji Bulanan, &amp; Split Pemilik).
                 </p>
             </div>
 
@@ -70,14 +69,9 @@
 
                 @if(auth()->user()?->canViewOwnerSplit())
                 <button type="button"
-                        @click="openCapitalModal('BCA', 'CAPITAL_IN', 'Catat Modal Awal (Rekening BCA)', 'Modal awal belanja di rekening BCA')"
+                        @click="openCapitalModal('MANDIRI', 'CAPITAL_IN', 'Catat Modal Awal (Rekening Mandiri)', 'Modal awal di rekening Mandiri')"
                         class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs">
-                    <span>+ Modal BCA</span>
-                </button>
-                <button type="button"
-                        @click="topupBcaOpen = true"
-                        class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs">
-                    <span>Topup BCA</span>
+                    <span>+ Modal Mandiri</span>
                 </button>
 
                 <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}"
@@ -109,33 +103,37 @@
             </div>
         </div>
 
-        <!-- 2. Saldo 2 Rekening (BCA Modal/Belanja vs Mandiri Omset/Gaji/Split) & 5 Pilar Keuangan -->
+        <!-- 2. Saldo 1 Rekening Utama (Mandiri) & Pilar Keuangan -->
         @php
             $canOwner = auth()->user()?->canViewOwnerSplit();
             $periodLabel = $periodDisplay ?? $periodStart;
-            $modalData = $accountCapitalSummary['modal'] ?? ['total' => $monthModalAwal ?? 0, 'capital_only' => 0, 'topup_from_mandiri' => 0, 'today' => $todayModalAwal ?? 0, 'history' => collect()];
-            $balanceData = $accountCapitalSummary['balances'] ?? ['bca' => 0, 'bca_modal_in' => 0, 'bca_topup_in' => 0, 'bca_outflow' => 0, 'mandiri' => 0, 'mandiri_pos_sales' => 0, 'mandiri_inflow_manual' => 0, 'mandiri_salary_out' => 0, 'mandiri_operational_out' => 0, 'mandiri_topup_bca_out' => 0, 'mandiri_withdrawal_out' => 0, 'mandiri_outflow' => 0, 'total' => 0];
+            $modalData = $accountCapitalSummary['modal'] ?? ['total' => $monthModalAwal ?? 0, 'capital_only' => 0, 'today' => $todayModalAwal ?? 0, 'history' => collect()];
+            $balanceData = $accountCapitalSummary['balances'] ?? ['mandiri' => 0, 'mandiri_capital_in' => 0, 'mandiri_pos_sales' => 0, 'mandiri_inflow_manual' => 0, 'mandiri_total_inflow' => 0, 'mandiri_restock_out' => 0, 'mandiri_salary_out' => 0, 'mandiri_operational_out' => 0, 'mandiri_withdrawal_out' => 0, 'mandiri_outflow' => 0, 'total' => 0];
             $modalTotalAllTime = (float) ($modalData['total'] ?? 0);
-            $bcaBalance = (float) ($balanceData['bca'] ?? 0);
             $mandiriBalance = (float) ($balanceData['mandiri'] ?? 0);
             $monthNettNum = (float) ($monthNetRevenue ?? 0);
         @endphp
 
         @if($canOwner)
-        <!-- HERO HIGHLIGHT: TOTAL SALDO (BCA + MANDIRI) + RINCIAN 2 REKENING -->
+        <!-- HERO HIGHLIGHT: SALDO REKENING MANDIRI (1 REKENING UTAMA) -->
         <div class="rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-600 to-teal-700 p-4 sm:p-5 shadow-md text-white space-y-4">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-                <!-- Left: Highlight Total Saldo Utama -->
+                <!-- Left: Highlight Saldo Utama Mandiri -->
                 <div class="lg:col-span-5 space-y-1.5">
                     <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-xs text-[10px] font-bold uppercase tracking-wider text-emerald-50">
                         <span class="w-2 h-2 rounded-full bg-emerald-200 animate-pulse"></span>
-                        <span>Total Saldo (BCA + Mandiri)</span>
+                        <span>Saldo Rekening Mandiri &bull; 1 Rekening</span>
                     </div>
                     <div class="font-mono tabular-nums text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                        Rp{{ number_format(max(0, $balanceData['total'] ?? 0), 0, ',', '.') }}
+                        Rp{{ number_format(max(0, $mandiriBalance), 0, ',', '.') }}
                     </div>
+                    @if($mandiriBalance < 0)
+                        <div class="text-[11px] font-bold text-amber-200">
+                            Selisih Kurang: Rp{{ number_format(abs($mandiriBalance), 0, ',', '.') }}
+                        </div>
+                    @endif
                     <p class="text-[11px] text-emerald-50/90 leading-relaxed">
-                        Total uang usaha gabungan Rekening BCA (Belanja) + Rekening Mandiri (Omset) sejak 1 Des 2026.
+                        Total saldo uang usaha di Rekening Mandiri (Modal + Omset &minus; Restock &minus; Gaji &minus; Ops) sejak 1 Des 2026.
                     </p>
                     <div class="pt-1 flex flex-wrap items-center gap-2">
                         <a href="{{ route('backoffice.cashflow.index') }}"
@@ -149,36 +147,35 @@
                     </div>
                 </div>
 
-                <!-- Right: 2 Rekening Utama (Putih Cerah Biar Mudah Dibaca) -->
+                <!-- Right: Rincian Uang Masuk vs Uang Keluar Rekening Mandiri -->
                 <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-800">
-                    <div class="bg-white rounded-xl border {{ $bcaBalance <= 0 ? 'border-rose-300 ring-2 ring-rose-300/60' : 'border-white/80' }} p-3.5 shadow-sm flex flex-col justify-between gap-2">
+                    <div class="bg-white rounded-xl border border-white/80 p-3.5 shadow-sm flex flex-col justify-between gap-2">
                         <div>
                             <div class="flex items-center justify-between gap-1">
-                                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Saldo Rekening BCA (Modal &amp; Belanja)</span>
-                                <span class="w-2 h-2 rounded-full {{ $bcaBalance > 0 ? 'bg-indigo-500' : 'bg-rose-500' }} shrink-0"></span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Total Uang Masuk (Mandiri)</span>
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                             </div>
-                            <div class="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold {{ $bcaBalance > 0 ? 'text-slate-900' : 'text-rose-600' }}">
-                                Rp{{ number_format(max(0, $bcaBalance), 0, ',', '.') }}
+                            <div class="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold text-slate-900">
+                                Rp{{ number_format($balanceData['mandiri_total_inflow'] ?? 0, 0, ',', '.') }}
                             </div>
                             <span class="text-[10px] text-slate-500 block mt-0.5 leading-relaxed">
-                                Modal Rp{{ number_format($balanceData['bca_modal_in'] ?? 0, 0, ',', '.') }}
-                                + Topup Rp{{ number_format($balanceData['bca_topup_in'] ?? 0, 0, ',', '.') }}
-                                &minus; Restock Rp{{ number_format($balanceData['bca_outflow'] ?? 0, 0, ',', '.') }}
-                                @if($bcaBalance <= 0)
-                                    &bull; <strong class="text-rose-600">Kurang Rp{{ number_format(abs($bcaBalance), 0, ',', '.') }}</strong>
+                                Modal Rp{{ number_format($balanceData['mandiri_capital_in'] ?? 0, 0, ',', '.') }}
+                                + Omset Rp{{ number_format($balanceData['mandiri_pos_sales'] ?? 0, 0, ',', '.') }}
+                                @if(($balanceData['mandiri_inflow_manual'] ?? 0) > 0)
+                                    + Lainnya Rp{{ number_format($balanceData['mandiri_inflow_manual'] ?? 0, 0, ',', '.') }}
                                 @endif
                             </span>
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100">
                             <button type="button"
-                                    @click="openCapitalModal('BCA', 'CAPITAL_IN', 'Isi Modal ke Rekening BCA', 'Suntik modal belanja di rekening BCA')"
-                                    class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition">
-                                + Isi Modal BCA
+                                    @click="openCapitalModal('MANDIRI', 'CAPITAL_IN', 'Isi Modal ke Rekening Mandiri', 'Suntik modal belanja di rekening Mandiri')"
+                                    class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold transition">
+                                + Isi Modal Mandiri
                             </button>
                             <button type="button"
-                                    @click="topupBcaOpen = true"
-                                    class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold transition">
-                                Topup dari Mandiri &rarr;
+                                    @click="openCapitalModal('MANDIRI', 'OTHER_INCOME', 'Tambah Saldo Rekening Mandiri', 'Penyesuaian / pemasukan rekening Mandiri')"
+                                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">
+                                + Pemasukan Lain
                             </button>
                         </div>
                     </div>
@@ -186,27 +183,25 @@
                     <div class="bg-white rounded-xl border border-white/80 p-3.5 shadow-sm flex flex-col justify-between gap-2">
                         <div>
                             <div class="flex items-center justify-between gap-1">
-                                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Saldo Rekening Mandiri (Omset &amp; Split)</span>
-                                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-rose-700">Total Uang Keluar (Mandiri)</span>
+                                <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
                             </div>
-                            <div class="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold {{ $mandiriBalance >= 0 ? 'text-slate-900' : 'text-amber-700' }}">
-                                Rp{{ number_format(max(0, $mandiriBalance), 0, ',', '.') }}
+                            <div class="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-bold text-rose-600">
+                                Rp{{ number_format($balanceData['mandiri_outflow'] ?? 0, 0, ',', '.') }}
                             </div>
                             <span class="text-[10px] text-slate-500 block mt-0.5 leading-relaxed">
-                                Omset Rp{{ number_format(($balanceData['mandiri_pos_sales'] ?? 0) + ($balanceData['mandiri_inflow_manual'] ?? 0), 0, ',', '.') }}
-                                &minus; Gaji/Ops/Topup Rp{{ number_format($balanceData['mandiri_outflow'] ?? 0, 0, ',', '.') }}
-                                @if($mandiriBalance < 0)
-                                    &bull; <strong class="text-amber-700">Kurang Rp{{ number_format(abs($mandiriBalance), 0, ',', '.') }}</strong>
-                                @endif
+                                Restock Rp{{ number_format($balanceData['mandiri_restock_out'] ?? 0, 0, ',', '.') }}
+                                &bull; Gaji Rp{{ number_format($balanceData['mandiri_salary_out'] ?? 0, 0, ',', '.') }}
+                                &bull; Ops Rp{{ number_format(($balanceData['mandiri_operational_out'] ?? 0) + ($balanceData['mandiri_withdrawal_out'] ?? 0), 0, ',', '.') }}
                             </span>
                         </div>
                         <div class="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
-                            <span class="text-slate-500">Topup ke BCA: <strong class="font-mono text-slate-700">Rp{{ number_format($balanceData['mandiri_topup_bca_out'] ?? 0, 0, ',', '.') }}</strong></span>
-                            <button type="button"
-                                    @click="openCapitalModal('MANDIRI', 'OTHER_INCOME', 'Input Saldo Rekening Mandiri', 'Saldo awal / masuk ke rekening Mandiri')"
-                                    class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold transition">
-                                + Isi Mandiri
-                            </button>
+                            <a href="{{ route('backoffice.restock') }}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold transition">
+                                + Catat Restock
+                            </a>
+                            <a href="{{ route('backoffice.employees.index', ['month' => $selectedMonth ?? date('Y-m')]) }}" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold transition">
+                                Bayar Gaji &rarr;
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -253,17 +248,17 @@
                 </div>
             </div>
 
-            <!-- 3. Restock Hari Ini (BCA) -->
+            <!-- 3. Restock Hari Ini (Mandiri) -->
             <div class="bg-white rounded-2xl border border-rose-200/80 p-4 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700">Restock Hari Ini</span>
-                        <a href="{{ route('backoffice.restock') }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition">BCA</a>
+                        <a href="{{ route('backoffice.restock') }}" class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition">Mandiri</a>
                     </div>
                     <div class="mt-2 font-mono tabular-nums text-xl sm:text-2xl font-bold text-rose-600">
                         Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}
                     </div>
-                    <span class="text-[11px] text-slate-500 mt-1 block">Potong saldo Rekening BCA</span>
+                    <span class="text-[11px] text-slate-500 mt-1 block">Potong saldo Rekening Mandiri</span>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
                     <span class="text-slate-500">Restock Bulan Ini:</span>
@@ -330,21 +325,21 @@
         </div>
 
         @if($canOwner)
-        <!-- 3. Ringkasan Hari Ini (Modal Awal -> Nett/Gross) & Perhitungan Bagi Hasil Bulanan -->
+        <!-- 3. Ringkasan Hari Ini (Mandiri) & Perhitungan Bagi Hasil Bulanan -->
         <div id="bagi-hasil" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4 scroll-mt-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
                     <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
                         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        Perhitungan Bagi Hasil (Mandiri: Omset &minus; Gaji &amp; Ops &bull; BCA: Modal &amp; Belanja)
+                        Perhitungan Bagi Hasil (1 Rekening Mandiri: Omset &minus; Restock &minus; Gaji &amp; Ops)
                     </h2>
                     <p class="text-[11px] text-slate-500 mt-0.5">
-                        Belanja/Restock memotong saldo BCA. Omset, Gaji Bulanan, Operasional, &amp; Topup BCA (saat BCA habis) dihitung di Rekening Mandiri mulai tgl 1 {{ $periodLabel->translatedFormat('F Y') }}.
+                        Seluruh omset, belanja restock, gaji bulanan, operasional, &amp; split pemilik berjalan di Rekening Mandiri mulai tgl 1 {{ $periodLabel->translatedFormat('F Y') }}.
                     </p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                    <button type="button" @click="topupBcaOpen = true" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs">
-                        Topup BCA dari Mandiri
+                    <button type="button" @click="openCapitalModal('MANDIRI', 'CAPITAL_IN', 'Isi Modal ke Rekening Mandiri', 'Suntik modal belanja di rekening Mandiri')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition shadow-xs">
+                        + Isi Modal Mandiri
                     </button>
                     <a href="{{ route('backoffice.dashboard.export-excel', ['month' => $selectedMonth ?? date('Y-m')]) }}"
                        class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs">
@@ -354,38 +349,38 @@
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <!-- Box A: Rekening BCA (Modal vs Restock) & Ringkasan Hari Ini -->
+                <!-- Box A: Rekening Mandiri Harian -->
                 <div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-2.5 text-xs">
                     <div class="flex items-center justify-between font-bold text-slate-800 border-b border-slate-200/80 pb-2">
-                        <span>1. Rekening BCA (Modal &amp; Restock) &amp; Kas Hari Ini</span>
+                        <span>1. Ringkasan Harian Rekening Mandiri</span>
                         <span class="text-[10px] px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">Harian</span>
                     </div>
 
                     <div class="flex justify-between">
-                        <span class="text-slate-600 font-medium">Total Modal + Topup Masuk ke BCA:</span>
+                        <span class="text-slate-600 font-medium">Total Modal Awal Tercatat (Mandiri):</span>
                         <span class="font-mono font-bold text-sky-700">Rp{{ number_format($modalTotalAllTime, 0, ',', '.') }}</span>
                     </div>
-                    <div class="flex justify-between text-rose-600">
-                        <span>Pengeluaran Restock Hari Ini (BCA):</span>
-                        <span class="font-mono font-bold">Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}</span>
-                    </div>
-                    <div class="flex justify-between font-bold text-indigo-800 border-b border-slate-200/70 pb-2">
-                        <span>Sisa Saldo Rekening BCA Saat Ini:</span>
-                        <span class="font-mono">Rp{{ number_format(max(0, $bcaBalance), 0, ',', '.') }}</span>
+                    <div class="flex justify-between font-bold text-emerald-800 border-b border-slate-200/70 pb-2">
+                        <span>Saldo Rekening Mandiri Saat Ini:</span>
+                        <span class="font-mono">Rp{{ number_format(max(0, $mandiriBalance), 0, ',', '.') }}</span>
                     </div>
 
                     <div class="flex justify-between pt-1">
                         <span class="text-slate-600">Omset Hari Ini / Gross (Mandiri):</span>
                         <span class="font-mono font-bold text-slate-900">Rp{{ number_format($todayRevenue ?? 0, 0, ',', '.') }}</span>
                     </div>
+                    <div class="flex justify-between text-rose-600">
+                        <span>Belanja Restock Hari Ini (Mandiri):</span>
+                        <span class="font-mono font-bold">Rp{{ number_format($todayRestockExpense ?? 0, 0, ',', '.') }}</span>
+                    </div>
                     <div class="flex justify-between text-amber-700">
                         <span>Bayar Gaji Hari Ini (Mandiri):</span>
                         <span class="font-mono font-bold">Rp{{ number_format($todaySalaryExpense ?? 0, 0, ',', '.') }}</span>
                     </div>
-                    @if((($todayTopupBcaExpense ?? 0) + ($todayOtherExpense ?? 0)) > 0)
+                    @if(($todayOtherExpense ?? 0) > 0)
                     <div class="flex justify-between text-rose-600">
-                        <span>Operasional &amp; Topup BCA Hari Ini (Mandiri):</span>
-                        <span class="font-mono font-bold">Rp{{ number_format(($todayTopupBcaExpense ?? 0) + ($todayOtherExpense ?? 0), 0, ',', '.') }}</span>
+                        <span>Operasional Hari Ini (Mandiri):</span>
+                        <span class="font-mono font-bold">Rp{{ number_format($todayOtherExpense ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @endif
                     <div class="flex justify-between pt-2 border-t border-slate-200/80 font-bold text-slate-800">
@@ -405,13 +400,13 @@
                         <span class="text-slate-600">Omset Kotor / Gross Mandiri ({{ $periodLabel->translatedFormat('M Y') }}):</span>
                         <span class="font-mono font-bold text-slate-900">Rp{{ number_format($splitBillMonth['total_omset'] ?? 0, 0, ',', '.') }}</span>
                     </div>
-                    <div class="flex justify-between text-slate-500">
-                        <span>Info Belanja Restock Bulan Ini (di BCA):</span>
-                        <span class="font-mono font-semibold text-rose-600">Rp{{ number_format($splitBillMonth['restock_expense'] ?? 0, 0, ',', '.') }}</span>
+                    <div class="flex justify-between text-rose-600">
+                        <span>Belanja Restock Bulan Ini (Mandiri):</span>
+                        <span class="font-mono font-bold">Rp{{ number_format($splitBillMonth['restock_expense'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @if(($splitBillMonth['operational_expense'] ?? 0) > 0)
                     <div class="flex justify-between text-rose-600">
-                        <span>Operasional &amp; Topup ke BCA (Mandiri):</span>
+                        <span>Biaya Operasional Bulan Ini (Mandiri):</span>
                         <span class="font-mono font-bold">Rp{{ number_format($splitBillMonth['operational_expense'] ?? 0, 0, ',', '.') }}</span>
                     </div>
                     @endif
@@ -421,7 +416,7 @@
                     </div>
                     <div class="flex justify-between text-[11px] text-slate-500">
                         <span>Status Gaji: Dibayar Rp{{ number_format($monthPayrollPaid ?? 0, 0, ',', '.') }} &bull; Sisa Rp{{ number_format($monthPayrollUnpaid ?? 0, 0, ',', '.') }}</span>
-                        <span class="text-sky-700 font-semibold">Saldo BCA: Rp{{ number_format(max(0, $bcaBalance), 0, ',', '.') }}</span>
+                        <span class="text-emerald-700 font-semibold">Saldo Mandiri: Rp{{ number_format(max(0, $mandiriBalance), 0, ',', '.') }}</span>
                     </div>
                     <div class="flex justify-between pt-2 border-t border-emerald-200/70 font-bold text-slate-900">
                         <span>Nett Mandiri (Siap Split Pemilik):</span>
@@ -441,19 +436,16 @@
                 </div>
             </div>
 
-            <!-- Riwayat Modal & Topup Rekening BCA -->
+            <!-- Riwayat Modal Awal Rekening Mandiri -->
             <div id="catatan-modal" class="pt-3 border-t border-slate-100 space-y-3 scroll-mt-4">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Catatan Modal &amp; Topup Rekening BCA</h3>
-                        <p class="text-[11px] text-slate-500">Semua suntik modal &amp; topup dari Mandiri ke BCA tercatat lintas tanggal (misal tgl 30 untuk belanja tgl 1).</p>
+                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Catatan Modal Awal (Rekening Mandiri)</h3>
+                        <p class="text-[11px] text-slate-500">Semua suntik modal ke Rekening Mandiri tercatat lintas tanggal (misal tgl 30 untuk belanja tgl 1).</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-[11px]">
                         <span class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 font-semibold border border-sky-200">
-                            Modal Awal: Rp{{ number_format($modalData['capital_only'] ?? 0, 0, ',', '.') }}
-                        </span>
-                        <span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200">
-                            Topup Mandiri &rarr; BCA: Rp{{ number_format($modalData['topup_from_mandiri'] ?? 0, 0, ',', '.') }}
+                            Total Modal Awal: Rp{{ number_format($modalData['capital_only'] ?? 0, 0, ',', '.') }}
                         </span>
                     </div>
                 </div>
@@ -475,11 +467,7 @@
                                 <tr class="hover:bg-slate-50/70">
                                     <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">{{ $cap->transaction_date?->format('d/m/Y') ?? '-' }}</td>
                                     <td class="py-2 px-3">
-                                        @if($cap->category === 'TOPUP_BCA')
-                                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Topup Mandiri &rarr; BCA</span>
-                                        @else
-                                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Modal Awal BCA</span>
-                                        @endif
+                                        <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Modal Awal Mandiri</span>
                                     </td>
                                     <td class="py-2 px-3 text-slate-700">
                                         <span class="font-medium">{{ $cap->description }}</span>
@@ -801,8 +789,7 @@
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Masuk ke Rekening</label>
                             <select name="source_account" x-model="modalAccount" required class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full text-xs font-medium">
-                                <option value="BCA">Rekening BCA (Modal &amp; Belanja)</option>
-                                <option value="MANDIRI">Rekening Mandiri (Omset &amp; Ops)</option>
+                                <option value="MANDIRI">Rekening Mandiri (Utama)</option>
                             </select>
                         </div>
                         <div>
@@ -831,69 +818,6 @@
                         </button>
                         <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition">
                             Simpan Catatan
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- MODAL: Topup Rekening BCA dari Rekening Mandiri -->
-        <div x-show="topupBcaOpen"
-             class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
-             x-cloak>
-            <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200"
-                 @click.outside="topupBcaOpen = false">
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
-                        <h3 class="text-sm font-bold text-slate-900">Topup Modal BCA dari Rekening Mandiri</h3>
-                    </div>
-                    <button type="button" @click="topupBcaOpen = false" class="text-slate-400 hover:text-slate-700 font-bold p-1">✕</button>
-                </div>
-
-                <form method="POST" action="{{ route('backoffice.cashflow.topup-bca') }}" class="space-y-3.5 text-xs">
-                    @csrf
-                    <input type="hidden" name="redirect_to" value="dashboard">
-
-                    <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-indigo-900 text-[11px] leading-relaxed">
-                        Saldo <strong>Mandiri</strong> (Rp{{ number_format(max(0, $mandiriBalance), 0, ',', '.') }}) akan dipotong dan ditransfer masuk ke saldo modal <strong>BCA</strong> (saat ini Rp{{ number_format(max(0, $bcaBalance), 0, ',', '.') }}).
-                    </div>
-
-                    <div>
-                        <label class="block font-bold text-slate-700 mb-1">Nominal Topup ke BCA (Rp) <span class="text-rose-500">*</span></label>
-                        <input type="number"
-                               name="amount"
-                               min="1"
-                               step="1"
-                               placeholder="Contoh: 1000000"
-                               required
-                               class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full font-mono text-sm focus:ring-1 focus:ring-indigo-500 focus:bg-white">
-                    </div>
-
-                    <div>
-                        <label class="block font-bold text-slate-700 mb-1">Tanggal Transfer</label>
-                        <input type="date"
-                               name="transaction_date"
-                               value="{{ date('Y-m-d') }}"
-                               required
-                               class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full font-mono text-xs">
-                    </div>
-
-                    <div>
-                        <label class="block font-bold text-slate-700 mb-1">Keterangan</label>
-                        <input type="text"
-                               name="description"
-                               value="Topup modal belanja BCA dari omset Mandiri"
-                               required
-                               class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full text-xs">
-                    </div>
-
-                    <div class="pt-3 flex justify-end gap-2 border-t border-slate-100">
-                        <button type="button" @click="topupBcaOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition">
-                            Batal
-                        </button>
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition">
-                            Transfer ke BCA
                         </button>
                     </div>
                 </form>

@@ -95,10 +95,10 @@ class CashflowController extends Controller
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
 
         $validated = $request->validate([
-            'category' => 'required|string|in:RESTOCK_PURCHASE,OPERATIONAL,PETTY_CASH,SALARY,RENT_UTILITIES,OWNER_WITHDRAWAL,TOPUP_BCA,OTHER',
+            'category' => 'required|string|in:RESTOCK_PURCHASE,OPERATIONAL,PETTY_CASH,SALARY,RENT_UTILITIES,OWNER_WITHDRAWAL,OTHER',
             'amount' => 'required|numeric|min:1',
             'description' => 'required|string|max:255',
-            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
+            'source_account' => 'nullable|string|in:MANDIRI,BCA,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
             'transaction_date' => 'required|date',
             'receipt_image' => 'nullable|image|max:5120',
             'is_h_minus_one_deduction' => 'nullable',
@@ -124,7 +124,7 @@ class CashflowController extends Controller
                 'category' => $validated['category'],
                 'amount' => $validated['amount'],
                 'description' => $validated['description'],
-                'source_account' => $validated['source_account'],
+                'source_account' => 'MANDIRI',
                 'transaction_date' => $validated['transaction_date'],
                 'receipt_image_path' => $receiptPath,
                 'is_h_minus_one_deduction' => false,
@@ -147,7 +147,7 @@ class CashflowController extends Controller
             'category' => 'required|string|in:CAPITAL_IN,SALES_CASH,SALES_NON_CASH,OTHER_INCOME',
             'amount' => 'required|numeric|min:1',
             'description' => 'required|string|max:255',
-            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
+            'source_account' => 'nullable|string|in:MANDIRI,BCA,CASH_DRAWER,PETTY_CASH,BANK_ACCOUNT',
             'transaction_date' => 'required|date',
             'redirect_to' => 'nullable|string|in:dashboard,cashflow',
         ]);
@@ -160,7 +160,7 @@ class CashflowController extends Controller
                 'category' => $validated['category'],
                 'amount' => $validated['amount'],
                 'description' => $validated['description'],
-                'source_account' => $validated['source_account'],
+                'source_account' => 'MANDIRI',
                 'transaction_date' => $validated['transaction_date'],
             ]
         );
@@ -276,19 +276,18 @@ class CashflowController extends Controller
         ];
 
         $categoryLabels = [
-            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku (BCA)',
+            'RESTOCK_PURCHASE' => 'Belanja Bahan Baku (Mandiri)',
             'OPERATIONAL' => 'Operasional Resto (Mandiri)',
             'SALARY' => 'Bayar Gaji Karyawan (Mandiri)',
-            'TOPUP_BCA' => 'Topup Modal Mandiri -> BCA',
-            'PETTY_CASH' => 'Kas Kecil',
-            'CAPITAL_IN' => 'Modal Awal (BCA)',
-            'CAPITAL_INJECTION' => 'Modal Awal (BCA)',
+            'PETTY_CASH' => 'Kas Kecil (Mandiri)',
+            'CAPITAL_IN' => 'Modal Awal (Mandiri)',
+            'CAPITAL_INJECTION' => 'Modal Awal (Mandiri)',
             'SALES_CASH' => 'Setoran Penjualan Tunai (Mandiri)',
             'SALES_NON_CASH' => 'Penjualan QRIS / Non-Tunai (Mandiri)',
-            'SALES_DEPOSIT' => 'Setoran Penjualan Kasir',
+            'SALES_DEPOSIT' => 'Setoran Penjualan Kasir (Mandiri)',
             'OWNER_WITHDRAWAL' => 'Penarikan Split / Prive (Mandiri)',
-            'OTHER_INCOME' => 'Pemasukan Lainnya',
-            'OTHER_EXPENSE' => 'Pengeluaran Lainnya',
+            'OTHER_INCOME' => 'Pemasukan Lainnya (Mandiri)',
+            'OTHER_EXPENSE' => 'Pengeluaran Lainnya (Mandiri)',
         ];
 
         $rows = [];

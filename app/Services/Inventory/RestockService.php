@@ -160,7 +160,7 @@ class RestockService
 
         $notes = $data['notes'] ?? null;
         $supplier = !empty($data['supplier_name']) ? trim($data['supplier_name']) : 'Pasar / Supplier';
-        $sourceAccount = $data['source_account'] ?? 'CASH_DRAWER';
+        $sourceAccount = $data['source_account'] ?? 'MANDIRI';
         $transactionDate = $data['transaction_date'] ?? Carbon::today()->toDateString();
         $recordCashflow = filter_var($data['record_cashflow'] ?? true, FILTER_VALIDATE_BOOLEAN);
 
@@ -277,7 +277,7 @@ class RestockService
                 'type' => 'OUTFLOW',
                 'category' => 'RESTOCK_PURCHASE',
                 'amount' => (float) $data['amount'],
-                'source_account' => $data['source_account'] ?? 'BCA',
+                'source_account' => $data['source_account'] ?? 'MANDIRI',
                 'transaction_date' => $data['transaction_date'] ?? Carbon::today()->toDateString(),
                 'reference_id' => $supplier,
                 'description' => mb_substr($description, 0, 255),

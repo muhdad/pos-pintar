@@ -5,7 +5,7 @@
         itemName: '',
         amount: '',
         supplierName: '',
-        sourceAccount: 'BCA',
+        sourceAccount: 'MANDIRI',
         transactionDate: '{{ date('Y-m-d') }}',
         notes: '',
         previewUrl: null,
@@ -197,8 +197,7 @@
                                     x-model="sourceAccount"
                                     required
                                     class="w-full text-xs rounded-xl border-slate-200 py-2 px-3 bg-white focus:ring-emerald-400 focus:border-emerald-400">
-                                <option value="BCA">Rekening BCA (Modal &amp; Belanja)</option>
-                                <option value="MANDIRI">Rekening Mandiri (Omset &amp; Ops)</option>
+                                <option value="MANDIRI">Rekening Mandiri (Utama)</option>
                             </select>
                         </div>
                     </div>

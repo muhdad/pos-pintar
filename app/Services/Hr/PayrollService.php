@@ -94,27 +94,28 @@ class PayrollService
             ->whereIn('status', ['PAID', 'paid', 'COMPLETED'])
             ->sum('final_amount');
 
-        // 2. Total Pengeluaran Restock Bahan Bulan Ini (Memotong Rekening Modal BCA)
+        // 2. Total Pengeluaran Restock Bahan Bulan Ini (Memotong Rekening Mandiri)
         $monthOutflows = Cashflow::where('outlet_id', $outletId)
             ->whereBetween('transaction_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
             ->where('type', 'OUTFLOW')
+            ->where('category', '!=', 'TOPUP_BCA')
             ->get();
 
         $monthRestockExpense = (float) $monthOutflows
             ->where('category', 'RESTOCK_PURCHASE')
             ->sum('amount');
 
-        // 3. Pengeluaran Mandiri (Operasional & Topup BCA; exclude RESTOCK_PURCHASE di BCA, PAYROLL-*, & OWNER_WITHDRAWAL)
+        // 3. Pengeluaran Operasional Mandiri (exclude RESTOCK_PURCHASE, PAYROLL-*, TOPUP_BCA, & OWNER_WITHDRAWAL)
         $monthOperationalExpense = (float) $monthOutflows
             ->filter(function ($cf) {
                 if (! empty($cf->reference_id) && str_starts_with((string) $cf->reference_id, 'PAYROLL-')) {
                     return false;
                 }
-                if ($cf->category === 'OWNER_WITHDRAWAL') {
+                if (in_array($cf->category, ['RESTOCK_PURCHASE', 'OWNER_WITHDRAWAL', 'TOPUP_BCA'], true)) {
                     return false;
                 }
 
-                return CashflowService::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI';
+                return true;
             })
             ->sum('amount');
 
@@ -134,8 +135,8 @@ class PayrollService
             $unpaidEmployeePayroll = 0.0;
         }
 
-        // 5. Nett & Split Pemilik Usaha (di Rekening Mandiri = Omset - Operasional/Topup BCA - Gaji Karyawan)
-        $totalExpense = $monthOperationalExpense + $totalEmployeePayroll;
+        // 5. Nett & Split Pemilik Usaha (di Rekening Mandiri = Omset - Restock - Operasional - Gaji Karyawan)
+        $totalExpense = $monthRestockExpense + $monthOperationalExpense + $totalEmployeePayroll;
         $netProfit = $monthRevenue - $totalExpense;
 
         $splitPengelola = round(max(0, $netProfit) * 0.5);

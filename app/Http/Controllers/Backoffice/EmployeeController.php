@@ -251,7 +251,7 @@ class EmployeeController extends Controller
         $paid = $this->payrollService->markAsPaid(
             $payroll,
             $request->user()?->id,
-            $validated['source_account'] ?? 'MANDIRI'
+            'MANDIRI'
         );
 
         return redirect()->route('backoffice.employees.index', ['month' => $payroll->period_month])

@@ -112,32 +112,32 @@ class BackofficeController extends Controller
             }
         }
 
-        // 1. Ringkasan Hari Ini (Modal BCA, Omset Mandiri / Gross, Restock BCA, Gaji & Operasional Mandiri, Nett Mandiri)
+        // 1. Ringkasan Hari Ini (1 Rekening Mandiri: Modal Awal, Omset/Gross, Restock, Gaji, Operasional, & Nett)
         $todayStr = Carbon::today()->toDateString();
         $todayRevenue = (float) ($metrics['financial']['total_revenue'] ?? 0);
 
         $todayModalAwal = (float) Cashflow::where('outlet_id', $outlet->id)
             ->whereDate('transaction_date', $todayStr)
             ->where('type', 'INFLOW')
-            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION', 'TOPUP_BCA'])
+            ->whereIn('category', ['CAPITAL_IN', 'CAPITAL_INJECTION'])
             ->sum('amount');
 
         $todayOutflows = Cashflow::where('outlet_id', $outlet->id)
             ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
+            ->where('category', '!=', 'TOPUP_BCA')
             ->get();
 
         $todayRestockExpense = (float) $todayOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
         $todaySalaryExpense = (float) $todayOutflows->where('category', 'SALARY')->sum('amount');
-        $todayTopupBcaExpense = (float) $todayOutflows->where('category', 'TOPUP_BCA')->sum('amount');
-        $todayOtherExpense = (float) $todayOutflows->filter(function ($cf) {
-            return CashflowService::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI'
-                && ! in_array($cf->category, ['SALARY', 'TOPUP_BCA', 'OWNER_WITHDRAWAL'], true);
-        })->sum('amount');
+        $todayTopupBcaExpense = 0.0;
+        $todayOtherExpense = (float) $todayOutflows
+            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY', 'OWNER_WITHDRAWAL', 'TOPUP_BCA'])
+            ->sum('amount');
 
-        // Pengurang Nett di Mandiri hari ini = Gaji + Operasional Mandiri + Topup BCA
-        $todayMandiriOutflow = $todaySalaryExpense + $todayTopupBcaExpense + $todayOtherExpense;
-        $todayTotalOutflow = $todayRestockExpense + $todayMandiriOutflow;
+        // Pengurang Nett di Rekening Mandiri hari ini = Restock + Gaji + Operasional
+        $todayMandiriOutflow = $todayRestockExpense + $todaySalaryExpense + $todayOtherExpense;
+        $todayTotalOutflow = $todayMandiriOutflow;
         $todayNetRevenue = $todayRevenue - $todayMandiriOutflow;
         $todayCashBalance = $todayModalAwal + $todayNetRevenue;
 
@@ -335,10 +335,10 @@ class BackofficeController extends Controller
         $summary = [
             'Outlet / Cabang' => $outlet->name ?? 'Cabang Utama',
             'Periode Laporan' => $periodDisplay->translatedFormat('F Y'),
-            'Modal & Topup BCA Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
-            'Total Belanja Restock (BCA)' => 'Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
+            'Modal Awal (Mandiri) Bulan Ini' => 'Rp ' . number_format($monthModalAwal, 0, ',', '.'),
+            'Total Belanja Restock (Mandiri)' => 'Rp ' . number_format($totalRestockMonth, 0, ',', '.'),
             'Total Omset Kotor / Gross (Mandiri)' => 'Rp ' . number_format($totalMonthRevenue, 0, ',', '.'),
-            'Operasional & Topup BCA (Mandiri)' => 'Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
+            'Biaya Operasional (Mandiri)' => 'Rp ' . number_format($totalOperationalMonth, 0, ',', '.'),
             'Total Bayar Gaji Karyawan (Mandiri)' => 'Rp ' . number_format($totalPayrollMonth, 0, ',', '.'),
             'Pendapatan Bersih / Nett (Mandiri)' => 'Rp ' . number_format($totalNetRevenueMonth, 0, ',', '.'),
             'Total Transaksi Bulan Ini' => number_format($totalMonthOrders, 0, ',', '.') . ' Pesanan',
@@ -956,7 +956,7 @@ class BackofficeController extends Controller
             'item_name' => 'required|string|max:180',
             'amount' => 'required|numeric|min:1',
             'supplier_name' => 'nullable|string|max:100',
-            'source_account' => 'required|string|in:BCA,MANDIRI,CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
+            'source_account' => 'nullable|string|in:MANDIRI,BCA,CASH_DRAWER,BANK_ACCOUNT,PETTY_CASH',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:150',
             'receipt_image' => 'nullable|image|max:5120',
@@ -979,7 +979,7 @@ class BackofficeController extends Controller
                 'item_name' => $validated['item_name'],
                 'amount' => $validated['amount'],
                 'supplier_name' => $validated['supplier_name'] ?? null,
-                'source_account' => $validated['source_account'],
+                'source_account' => 'MANDIRI',
                 'transaction_date' => $validated['transaction_date'],
                 'notes' => $validated['notes'] ?? null,
                 'receipt_image_path' => $receiptPath,

@@ -142,7 +142,7 @@
                     <div class="relative w-32 h-32 shrink-0">
                         <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90">
                             <circle cx="60" cy="60" r="50" fill="none" stroke="#E2E8F0" stroke-width="14" />
-                            @foreach(['nett', 'salary', 'operational'] as $sliceKey)
+                            @foreach(['nett', 'restock', 'salary', 'operational'] as $sliceKey)
                                 @php $slice = $maDonut[$sliceKey] ?? null; @endphp
                                 @if(!empty($slice) && ($slice['stroke_length'] ?? 0) > 0)
                                     <circle cx="60" cy="60" r="50" fill="none"
@@ -162,7 +162,7 @@
                     </div>
 
                     <div class="flex-1 w-full space-y-2 text-[11px]">
-                        @foreach(['nett', 'salary', 'operational'] as $sliceKey)
+                        @foreach(['nett', 'restock', 'salary', 'operational'] as $sliceKey)
                             @php $slice = $maDonut[$sliceKey] ?? null; @endphp
                             @if(!empty($slice))
                                 <div class="flex items-center justify-between gap-2">
@@ -182,9 +182,7 @@
 
                 <div class="pt-2 border-t border-emerald-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span class="text-slate-600">
-                        Rasio Belanja Restock (BCA) vs Omset:
-                        <strong class="font-mono text-rose-600">{{ number_format($maRestockRatioPct, 1) }}%</strong>
-                        <span class="text-[10px] text-slate-400">(Rp{{ number_format($ma['month_restock'] ?? 0, 0, ',', '.') }})</span>
+                        Semua pengeluaran &amp; laba bersih terpusat di <strong class="text-emerald-700">Rekening Mandiri</strong>
                     </span>
                     @if($grossMenuMarginPct !== null)
                         <span class="text-slate-600">

@@ -67,7 +67,6 @@ Route::middleware(['auth', 'verified', 'role:SUPERADMIN,OWNER,MANAGER,FINANCE'])
             Route::get('/cashflow/export-excel', [CashflowController::class, 'exportExcel'])->name('cashflow.export-excel');
             Route::post('/cashflow/expense', [CashflowController::class, 'storeExpense'])->name('cashflow.expense');
             Route::post('/cashflow/income', [CashflowController::class, 'storeIncome'])->name('cashflow.income');
-            Route::post('/cashflow/topup-bca', [CashflowController::class, 'topupBca'])->name('cashflow.topup-bca');
             Route::delete('/cashflow/{cashflow}', [CashflowController::class, 'destroy'])->name('cashflow.destroy');
         });
 

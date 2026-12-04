@@ -37,27 +37,11 @@ class CashflowService
     }
 
     /**
-     * Klasifikasikan akun mutasi kas ke 2 rekening utama:
-     * - BCA (Modal Awal, Topup BCA, & Belanja Restock)
-     * - MANDIRI (Omset Penjualan, Bayar Gaji, Operasional, & Split Pemilik)
+     * Seluruh arus kas toko sekarang terpusat pada 1 rekening utama: MANDIRI.
+     * Data historis BCA/CASH_DRAWER/PETTY_CASH/BANK_ACCOUNT otomatis dipetakan ke MANDIRI.
      */
     public static function resolveEffectiveAccount(?string $sourceAccount, ?string $category = null): string
     {
-        $account = strtoupper((string) ($sourceAccount ?? ''));
-        $cat = strtoupper((string) ($category ?? ''));
-
-        if ($account === 'BCA') {
-            return 'BCA';
-        }
-        if ($account === 'MANDIRI') {
-            return 'MANDIRI';
-        }
-
-        // Pemetaan data lama (CASH_DRAWER / PETTY_CASH / BANK_ACCOUNT) agar sinkron dengan aturan 2 rekening
-        if (in_array($cat, ['RESTOCK_PURCHASE', 'CAPITAL_IN', 'CAPITAL_INJECTION', 'TOPUP_BCA'], true)) {
-            return 'BCA';
-        }
-
         return 'MANDIRI';
     }
 
@@ -101,21 +85,21 @@ class CashflowService
 
         $todayManualIncome = $todayModalAwal + $todayOtherManualIncome;
 
-        // 3. Pengeluaran Hari Ini (Restock dari BCA, Gaji & Operasional dari Mandiri)
+        // 3. Pengeluaran Hari Ini (Seluruhnya dari Rekening Mandiri: Restock, Gaji, & Operasional)
         $todayOutflows = Cashflow::where('outlet_id', $outletId)
             ->whereDate('transaction_date', $todayStr)
             ->where('type', 'OUTFLOW')
+            ->where('category', '!=', 'TOPUP_BCA')
             ->get();
 
         $todayRestock = (float) $todayOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
         $todaySalary = (float) $todayOutflows->where('category', 'SALARY')->sum('amount');
-        $todayTopupBca = (float) $todayOutflows->where('category', 'TOPUP_BCA')->sum('amount');
         $todayOperational = (float) $todayOutflows->whereIn('category', ['OPERATIONAL', 'PETTY_CASH', 'RENT_UTILITIES'])->sum('amount');
         $todayOtherExpense = (float) $todayOutflows->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY', 'TOPUP_BCA', 'OPERATIONAL', 'PETTY_CASH', 'RENT_UTILITIES', 'OWNER_WITHDRAWAL'])->sum('amount');
 
-        // Pengurang Nett Mandiri = Gaji + Operasional + Topup ke BCA (tidak termasuk belanja restock BCA & prive split)
-        $todayMandiriExpense = $todaySalary + $todayTopupBca + $todayOperational + $todayOtherExpense;
-        $totalTodayExpense = $todayRestock + $todayMandiriExpense;
+        // Pengurang Nett Mandiri = Restock + Gaji + Operasional (kecuali prive/split pemilik)
+        $todayMandiriExpense = $todayRestock + $todaySalary + $todayOperational + $todayOtherExpense;
+        $totalTodayExpense = $todayMandiriExpense;
 
         // TOTAL UANG MASUK HARI INI
         $totalTodayInflow = $todayModalAwal + $omzetHariIni + $todayOtherManualIncome;
@@ -144,6 +128,7 @@ class CashflowService
         $monthManualIncome = (float) Cashflow::where('outlet_id', $outletId)
             ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
             ->where('type', 'INFLOW')
+            ->where('category', '!=', 'TOPUP_BCA')
             ->sum('amount');
 
         $totalMonthInflow = $monthRevenue + $monthManualIncome;
@@ -151,18 +136,15 @@ class CashflowService
         $monthOutflows = Cashflow::where('outlet_id', $outletId)
             ->whereBetween('transaction_date', [$startOfMonth->toDateString(), $todayStr])
             ->where('type', 'OUTFLOW')
+            ->where('category', '!=', 'TOPUP_BCA')
             ->get();
 
         $monthRestock = (float) $monthOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
         $monthSalary = (float) $monthOutflows->where('category', 'SALARY')->sum('amount');
-        $monthTopupBca = (float) $monthOutflows->where('category', 'TOPUP_BCA')->sum('amount');
         $monthExpense = (float) $monthOutflows->where('category', '!=', 'OWNER_WITHDRAWAL')->sum('amount');
-        $monthMandiriExpense = (float) $monthOutflows->filter(function ($cf) {
-            return self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI'
-                && $cf->category !== 'OWNER_WITHDRAWAL';
-        })->sum('amount');
+        $monthMandiriExpense = $monthExpense;
 
-        $monthOperationalOther = max(0, $monthMandiriExpense - $monthSalary);
+        $monthOperationalOther = max(0, $monthMandiriExpense - $monthRestock - $monthSalary);
         $monthNett = $monthRevenue - $monthMandiriExpense;
         $monthNetBalance = $totalMonthInflow - $monthExpense;
         $retainedMonthlyFund = max(0, $monthNetBalance);
@@ -383,25 +365,23 @@ class CashflowService
             ];
         }
 
-        // 4. Komposisi Persentase Keuangan Bulan Ini (Nett Mandiri vs Gaji vs Operasional/Topup + Info Restock BCA)
+        // 4. Komposisi Persentase Keuangan Bulan Ini (1 Rekening Mandiri: Nett vs Restock vs Gaji vs Operasional)
         if ($monthlySummary !== null) {
             $monthRestock = (float) ($monthlySummary['restock_expense'] ?? 0);
             $monthOperational = (float) ($monthlySummary['operational_expense'] ?? 0);
             $monthSalary = (float) ($monthlySummary['employee_payroll'] ?? 0);
-            $monthNett = (float) ($monthlySummary['net_profit'] ?? ($currentRevenue - $monthOperational - $monthSalary));
+            $monthNett = (float) ($monthlySummary['net_profit'] ?? ($currentRevenue - $monthRestock - $monthOperational - $monthSalary));
         } else {
             $monthOutflows = Cashflow::where('outlet_id', $outletId)
                 ->whereBetween('transaction_date', [$periodStart->toDateString(), $effectiveEnd->toDateString()])
                 ->where('type', 'OUTFLOW')
+                ->where('category', '!=', 'TOPUP_BCA')
                 ->get();
 
             $monthRestock = (float) $monthOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
             $monthSalary = (float) $monthOutflows->where('category', 'SALARY')->sum('amount');
-            $monthOperational = (float) $monthOutflows->filter(function ($cf) {
-                return self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI'
-                    && ! in_array($cf->category, ['SALARY', 'OWNER_WITHDRAWAL'], true);
-            })->sum('amount');
-            $monthNett = $currentRevenue - $monthOperational - $monthSalary;
+            $monthOperational = (float) $monthOutflows->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY', 'OWNER_WITHDRAWAL', 'TOPUP_BCA'])->sum('amount');
+            $monthNett = $currentRevenue - $monthRestock - $monthOperational - $monthSalary;
         }
 
         $nettMarginPct = $currentRevenue > 0 ? round(($monthNett / $currentRevenue) * 100, 1) : 0.0;
@@ -410,16 +390,19 @@ class CashflowService
         $restockRatioPct = $currentRevenue > 0 ? round(($monthRestock / $currentRevenue) * 100, 1) : 0.0;
 
         // Donut SVG 100% dari Gross Mandiri (atau 100% Beban Mandiri jika defisit)
-        $mandiriOutTotal = $monthSalary + $monthOperational;
+        $mandiriOutTotal = $monthRestock + $monthSalary + $monthOperational;
         if ($currentRevenue > 0 && $mandiriOutTotal <= $currentRevenue) {
+            $donutRestockPct = round(($monthRestock / $currentRevenue) * 100, 1);
             $donutSalaryPct = round(($monthSalary / $currentRevenue) * 100, 1);
             $donutOpsPct = round(($monthOperational / $currentRevenue) * 100, 1);
-            $donutNettPct = max(0.0, round(100 - $donutSalaryPct - $donutOpsPct, 1));
+            $donutNettPct = max(0.0, round(100 - $donutRestockPct - $donutSalaryPct - $donutOpsPct, 1));
         } elseif ($mandiriOutTotal > 0) {
+            $donutRestockPct = round(($monthRestock / $mandiriOutTotal) * 100, 1);
             $donutSalaryPct = round(($monthSalary / $mandiriOutTotal) * 100, 1);
-            $donutOpsPct = max(0.0, round(100 - $donutSalaryPct, 1));
+            $donutOpsPct = max(0.0, round(100 - $donutRestockPct - $donutSalaryPct, 1));
             $donutNettPct = 0.0;
         } else {
+            $donutRestockPct = 0.0;
             $donutSalaryPct = 0.0;
             $donutOpsPct = 0.0;
             $donutNettPct = 0.0;
@@ -427,6 +410,7 @@ class CashflowService
 
         $circumference = 314.16;
         $strokeNett = ($donutNettPct / 100) * $circumference;
+        $strokeRestock = ($donutRestockPct / 100) * $circumference;
         $strokeSalary = ($donutSalaryPct / 100) * $circumference;
         $strokeOps = ($donutOpsPct / 100) * $circumference;
 
@@ -470,54 +454,61 @@ class CashflowService
                     'stroke_length' => $strokeNett,
                     'stroke_offset' => 0,
                 ],
+                'restock' => [
+                    'label' => 'Belanja Restock (Mandiri)',
+                    'amount' => $monthRestock,
+                    'percentage' => $donutRestockPct,
+                    'color' => '#38BDF8',
+                    'stroke_length' => $strokeRestock,
+                    'stroke_offset' => -$strokeNett,
+                ],
                 'salary' => [
                     'label' => 'Gaji Karyawan (Mandiri)',
                     'amount' => $monthSalary,
                     'percentage' => $donutSalaryPct,
                     'color' => '#F59E0B',
                     'stroke_length' => $strokeSalary,
-                    'stroke_offset' => -$strokeNett,
+                    'stroke_offset' => -($strokeNett + $strokeRestock),
                 ],
                 'operational' => [
-                    'label' => 'Operasional & Topup BCA',
+                    'label' => 'Operasional Lain (Mandiri)',
                     'amount' => $monthOperational,
                     'percentage' => $donutOpsPct,
                     'color' => '#FB7185',
                     'stroke_length' => $strokeOps,
-                    'stroke_offset' => -($strokeNett + $strokeSalary),
+                    'stroke_offset' => -($strokeNett + $strokeRestock + $strokeSalary),
                 ],
             ],
         ];
     }
 
     /**
-     * Hitung Saldo 2 Rekening Utama:
-     * 1) Rekening BCA (Modal Awal + Topup BCA - Belanja & Restock)
-     * 2) Rekening Mandiri (Semua Omset Penjualan - Gaji Dibayar - Operasional - Topup ke BCA - Prive Split)
-     * Mulai tanggal cutoff live (1 Des 2026) agar selaras dengan pembukaan buku tanggal 1 & data lama sebelum 1 Des terabaikan.
+     * Hitung Saldo 1 Rekening Utama (Rekening Mandiri):
+     * Masuk = Modal Awal + Omset Penjualan POS + Pemasukan Manual Lain
+     * Keluar = Belanja Restock + Gaji Karyawan + Operasional + Penarikan Split Owner
+     * Mulai tanggal cutoff live (1 Des 2026); transfer internal lama (TOPUP_BCA) diabaikan agar saldo tidak terhitung ganda.
      */
     public function getAccountAndCapitalSummary(string $outletId): array
     {
         $cutoffDateStr = self::LIVE_CUTOFF_DATE;
         $cutoffStart = Carbon::parse($cutoffDateStr)->startOfDay();
 
-        // 1. Seluruh Mutasi Cashflow sejak cutoff live (1 Des 2026)
+        // 1. Seluruh Mutasi Cashflow sejak cutoff live (1 Des 2026), abaikan internal TOPUP_BCA lama
         $allCashflows = Cashflow::where('outlet_id', $outletId)
             ->whereDate('transaction_date', '>=', $cutoffDateStr)
+            ->where('category', '!=', 'TOPUP_BCA')
             ->with('user')
             ->orderBy('transaction_date', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // Modal & Topup ke BCA (Seluruh uang masuk ke BCA lintas tanggal/bulan)
+        // Modal Awal / Suntik Modal ke Rekening Mandiri
         $modalRecords = $allCashflows->filter(function ($cf) {
             return $cf->type === 'INFLOW'
-                && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'BCA';
+                && in_array($cf->category, ['CAPITAL_IN', 'CAPITAL_INJECTION'], true);
         });
 
-        $modalTopupFromMandiri = (float) $modalRecords->where('category', 'TOPUP_BCA')->sum('amount');
-        $modalCapitalOnly = (float) $modalRecords->where('category', '!=', 'TOPUP_BCA')->sum('amount');
-        $modalTotalAllTime = $modalCapitalOnly + $modalTopupFromMandiri;
+        $mandiriCapitalIn = (float) $modalRecords->sum('amount');
         $modalToday = (float) $modalRecords
             ->filter(fn ($cf) => $cf->transaction_date?->toDateString() === Carbon::today()->toDateString())
             ->sum('amount');
@@ -528,62 +519,47 @@ class CashflowService
             ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
             ->sum('final_amount');
 
-        // 3. Rekening BCA: Masuk (Modal + Topup BCA) - Keluar (Restock + outflow BCA)
-        $bcaInflowOther = 0.0;
-        $bcaTotalInflow = $modalTotalAllTime;
-        $bcaOutflowTotal = (float) $allCashflows->filter(function ($cf) {
-            return $cf->type === 'OUTFLOW'
-                && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'BCA';
-        })->sum('amount');
-
-        $bcaBalance = $bcaTotalInflow - $bcaOutflowTotal;
-
-        // 4. Rekening Mandiri: Masuk (Omset POS + inflow Mandiri) - Keluar (Gaji + Operasional + Topup ke BCA + Prive/Split)
+        // 3. Pemasukan Manual Non-Modal (Setoran Tunai / Pemasukan Lain)
         $mandiriInflowManual = (float) $allCashflows->filter(function ($cf) {
             return $cf->type === 'INFLOW'
-                && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI';
+                && ! in_array($cf->category, ['CAPITAL_IN', 'CAPITAL_INJECTION'], true);
         })->sum('amount');
 
-        $mandiriOutflows = $allCashflows->filter(function ($cf) {
-            return $cf->type === 'OUTFLOW'
-                && self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI';
-        });
+        // 4. Pengeluaran Rekening Mandiri (Restock + Gaji + Operasional + Prive/Split)
+        $mandiriOutflows = $allCashflows->where('type', 'OUTFLOW');
 
+        $mandiriRestockOut = (float) $mandiriOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
         $mandiriSalaryOut = (float) $mandiriOutflows->where('category', 'SALARY')->sum('amount');
-        $mandiriTopupBcaOut = (float) $mandiriOutflows->where('category', 'TOPUP_BCA')->sum('amount');
         $mandiriWithdrawalOut = (float) $mandiriOutflows->where('category', 'OWNER_WITHDRAWAL')->sum('amount');
         $mandiriOperationalOut = (float) $mandiriOutflows
-            ->whereNotIn('category', ['SALARY', 'TOPUP_BCA', 'OWNER_WITHDRAWAL'])
+            ->whereNotIn('category', ['RESTOCK_PURCHASE', 'SALARY', 'OWNER_WITHDRAWAL'])
             ->sum('amount');
 
-        $mandiriOutflowTotal = $mandiriSalaryOut + $mandiriTopupBcaOut + $mandiriWithdrawalOut + $mandiriOperationalOut;
-        $mandiriBalance = ($mandiriPosSales + $mandiriInflowManual) - $mandiriOutflowTotal;
-        $totalAllAccounts = $bcaBalance + $mandiriBalance;
+        $mandiriTotalInflow = $mandiriPosSales + $mandiriCapitalIn + $mandiriInflowManual;
+        $mandiriOutflowTotal = $mandiriRestockOut + $mandiriSalaryOut + $mandiriOperationalOut + $mandiriWithdrawalOut;
+        $mandiriBalance = $mandiriTotalInflow - $mandiriOutflowTotal;
 
         return [
             'cutoff_date' => $cutoffDateStr,
             'modal' => [
-                'total' => $modalTotalAllTime,
-                'capital_only' => $modalCapitalOnly,
-                'topup_from_mandiri' => $modalTopupFromMandiri,
+                'total' => $mandiriCapitalIn,
+                'capital_only' => $mandiriCapitalIn,
+                'topup_from_mandiri' => 0.0,
                 'today' => $modalToday,
                 'history' => $modalRecords->take(15)->values(),
             ],
             'balances' => [
-                'bca' => $bcaBalance,
-                'bca_modal_in' => $modalCapitalOnly,
-                'bca_topup_in' => $modalTopupFromMandiri,
-                'bca_other_in' => $bcaInflowOther,
-                'bca_outflow' => $bcaOutflowTotal,
                 'mandiri' => $mandiriBalance,
+                'mandiri_capital_in' => $mandiriCapitalIn,
                 'mandiri_pos_sales' => $mandiriPosSales,
                 'mandiri_inflow_manual' => $mandiriInflowManual,
+                'mandiri_total_inflow' => $mandiriTotalInflow,
+                'mandiri_restock_out' => $mandiriRestockOut,
                 'mandiri_salary_out' => $mandiriSalaryOut,
                 'mandiri_operational_out' => $mandiriOperationalOut,
-                'mandiri_topup_bca_out' => $mandiriTopupBcaOut,
                 'mandiri_withdrawal_out' => $mandiriWithdrawalOut,
                 'mandiri_outflow' => $mandiriOutflowTotal,
-                'total' => $totalAllAccounts,
+                'total' => $mandiriBalance,
             ],
         ];
     }
@@ -646,7 +622,7 @@ class CashflowService
                 'type' => 'OUTFLOW',
                 'category' => $data['category'] ?? 'OPERATIONAL',
                 'amount' => (float) $data['amount'],
-                'source_account' => $data['source_account'] ?? 'CASH_DRAWER',
+                'source_account' => $data['source_account'] ?? 'MANDIRI',
                 'transaction_date' => $data['transaction_date'] ?? Carbon::today()->toDateString(),
                 'reference_id' => $data['reference_id'] ?? null,
                 'description' => $data['description'],
@@ -669,7 +645,7 @@ class CashflowService
                 'type' => 'INFLOW',
                 'category' => $data['category'] ?? 'CAPITAL_IN',
                 'amount' => (float) $data['amount'],
-                'source_account' => $data['source_account'] ?? 'CASH_DRAWER',
+                'source_account' => $data['source_account'] ?? 'MANDIRI',
                 'transaction_date' => $data['transaction_date'] ?? Carbon::today()->toDateString(),
                 'reference_id' => $data['reference_id'] ?? null,
                 'description' => $data['description'],
