@@ -221,6 +221,7 @@ class BackofficeController extends Controller
         // Metrik cashflow hari ini (Tunai vs QRIS) + Saldo Keseluruhan per Akun (Rekening Bank vs Cash Kasir)
         $cashflowMetrics = $cashflowService->getTurnoverMetrics($outlet->id, $todayStr);
         $accountCapitalSummary = $cashflowService->getAccountAndCapitalSummary($outlet->id);
+        $monthlyAnalytics = $cashflowService->getMonthlyRevenueAnalytics($outlet->id, $selectedMonth, $monthlyPayrollSummary);
 
         // 5 Pengeluaran Restock Terakhir pada periode bulan terpilih
         $recentRestocks = Cashflow::where('outlet_id', $outlet->id)
@@ -274,6 +275,7 @@ class BackofficeController extends Controller
             'monthProfitMarginPct',
             'splitBillMonth',
             'accountCapitalSummary',
+            'monthlyAnalytics',
             'recentRestocks'
         ));
     }

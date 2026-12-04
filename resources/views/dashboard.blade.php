@@ -219,7 +219,8 @@
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1.5">Navigasi Cepat:</span>
                 <a href="#ringkasan-harian" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] transition">1. Omset &amp; Restock</a>
                 <a href="#bagi-hasil" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] transition">2. Nett &amp; Split 50:50</a>
-                <a href="#catatan-modal" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-[11px] transition">3. Riwayat Modal</a>
+                <a href="#grafik-bulanan" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px] transition">3. Grafik &amp; % Bulan Ini</a>
+                <a href="#catatan-modal" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-[11px] transition">4. Riwayat Modal</a>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
                 <a href="{{ route('backoffice.restock') }}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-[11px] transition">+ Catat Restock</a>
@@ -510,6 +511,13 @@
             </div>
         </div>
         @endif
+
+        <!-- 3B. Grafik Omset Harian & Persentase Pendapatan Bulan Ini -->
+        @include('backoffice.partials.monthly-revenue-analytics', [
+            'monthlyAnalytics' => $monthlyAnalytics ?? [],
+            'canOwner' => $canOwner,
+            'grossMarginPct' => $monthProfitMarginPct ?? null,
+        ])
 
         <!-- 4. Primary Workspace Grid (12 Columns) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">

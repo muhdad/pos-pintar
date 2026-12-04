@@ -256,6 +256,241 @@ class CashflowService
     }
 
     /**
+     * Hitung data Grafik Pendapatan Harian (Tgl 1 s/d akhir bulan) & Persentase Keuangan Bulanan
+     * (Pertumbuhan MoM, Komposisi Nett vs Gaji vs Operasional, serta Tunai vs QRIS/Non-Tunai).
+     */
+    public function getMonthlyRevenueAnalytics(string $outletId, string $periodMonth, ?array $monthlySummary = null): array
+    {
+        if (! preg_match('/^\d{4}-\d{2}$/', $periodMonth)) {
+            $periodMonth = Carbon::now()->format('Y-m');
+        }
+
+        [$periodStart, $periodEnd] = self::resolvePeriodBounds($periodMonth);
+        $now = Carbon::now();
+        $isCurrentMonth = ($periodMonth === $now->format('Y-m'));
+        $effectiveEnd = $isCurrentMonth ? $now->copy()->endOfDay() : $periodEnd->copy()->endOfDay();
+
+        // 1. Order Lunas Bulan Terpilih
+        $orders = Order::where('outlet_id', $outletId)
+            ->whereBetween('created_at', [$periodStart->copy()->startOfDay(), $effectiveEnd])
+            ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
+            ->with('payments')
+            ->get(['id', 'final_amount', 'created_at']);
+
+        $currentRevenue = 0.0;
+        $cashRevenue = 0.0;
+        $nonCashRevenue = 0.0;
+        $dailyBuckets = [];
+
+        foreach ($orders as $order) {
+            $amount = (float) $order->final_amount;
+            $currentRevenue += $amount;
+
+            $dateKey = $order->created_at->toDateString();
+            if (! isset($dailyBuckets[$dateKey])) {
+                $dailyBuckets[$dateKey] = ['revenue' => 0.0, 'orders_count' => 0];
+            }
+            $dailyBuckets[$dateKey]['revenue'] += $amount;
+            $dailyBuckets[$dateKey]['orders_count']++;
+
+            if ($order->payments->isEmpty()) {
+                $cashRevenue += $amount;
+            } else {
+                $hasCash = $order->payments->contains(fn ($p) => strtoupper((string) $p->method) === 'CASH');
+                $hasNonCash = $order->payments->contains(fn ($p) => strtoupper((string) $p->method) !== 'CASH');
+                if ($hasCash && ! $hasNonCash) {
+                    $cashRevenue += $amount;
+                } elseif ($hasNonCash && ! $hasCash) {
+                    $nonCashRevenue += $amount;
+                } else {
+                    $cashPart = (float) $order->payments->filter(fn ($p) => strtoupper((string) $p->method) === 'CASH')->sum('amount');
+                    $nonCashPart = max(0.0, $amount - $cashPart);
+                    $cashRevenue += min($amount, $cashPart);
+                    $nonCashRevenue += $nonCashPart;
+                }
+            }
+        }
+
+        $ordersCount = $orders->count();
+        $daysElapsed = $isCurrentMonth
+            ? max(1, (int) $periodStart->copy()->startOfDay()->diffInDays($now->copy()->startOfDay()) + 1)
+            : max(1, (int) $periodStart->daysInMonth);
+        $avgDailyRevenue = $ordersCount > 0 ? round($currentRevenue / $daysElapsed) : 0;
+        $avgOrderValue = $ordersCount > 0 ? round($currentRevenue / $ordersCount) : 0;
+
+        $cashPct = $currentRevenue > 0 ? round(($cashRevenue / $currentRevenue) * 100, 1) : 0.0;
+        $nonCashPct = $currentRevenue > 0 ? max(0.0, round(100 - $cashPct, 1)) : 0.0;
+
+        // 2. Perbandingan vs Bulan Lalu (MoM Growth %, hormati LIVE_CUTOFF_DATE agar data tes pra-1 Des tidak ikut tertarik)
+        $cutoffStart = Carbon::parse(self::LIVE_CUTOFF_DATE)->startOfDay();
+        $prevPeriodStart = $periodStart->copy()->subMonthNoOverflow()->startOfMonth()->startOfDay();
+        $prevPeriodEnd = $prevPeriodStart->copy()->endOfMonth()->endOfDay();
+        $prevEffectiveStart = $prevPeriodStart->copy()->max($cutoffStart);
+        $prevRevenue = $prevEffectiveStart->lte($prevPeriodEnd)
+            ? (float) Order::where('outlet_id', $outletId)
+                ->whereBetween('created_at', [$prevEffectiveStart, $prevPeriodEnd])
+                ->whereIn('status', ['PAID', 'COMPLETED', 'paid'])
+                ->sum('final_amount')
+            : 0.0;
+
+        $momDiff = $currentRevenue - $prevRevenue;
+        $momGrowthPct = $prevRevenue > 0 ? round(($momDiff / $prevRevenue) * 100, 1) : null;
+
+        // 3. Tren Harian (Tanggal 1 s/d Akhir Bulan) untuk Bar Chart
+        $maxDailyRevenue = 0.0;
+        $peakDay = null;
+        $activeDaysCount = 0;
+
+        foreach ($dailyBuckets as $dateKey => $bucket) {
+            if ($bucket['revenue'] > 0) {
+                $activeDaysCount++;
+            }
+            if ($bucket['revenue'] > $maxDailyRevenue) {
+                $maxDailyRevenue = $bucket['revenue'];
+                $peakCarbon = Carbon::parse($dateKey);
+                $peakDay = [
+                    'date' => $dateKey,
+                    'day' => (int) $peakCarbon->day,
+                    'label' => $peakCarbon->translatedFormat('d M'),
+                    'revenue' => $bucket['revenue'],
+                    'orders_count' => $bucket['orders_count'],
+                ];
+            }
+        }
+
+        $dailyTrend = [];
+        $todayStr = $now->toDateString();
+        $daysInMonth = $periodStart->daysInMonth;
+        $scaleMax = $maxDailyRevenue > 0 ? $maxDailyRevenue : 1;
+
+        for ($d = 1; $d <= $daysInMonth; $d++) {
+            $cursor = $periodStart->copy()->day($d);
+            $dateStr = $cursor->toDateString();
+            $rev = $dailyBuckets[$dateStr]['revenue'] ?? 0.0;
+            $cnt = $dailyBuckets[$dateStr]['orders_count'] ?? 0;
+            $heightPct = $rev > 0 ? max(8, (int) round(($rev / $scaleMax) * 100)) : 4;
+
+            $dailyTrend[] = [
+                'day' => $d,
+                'date' => $dateStr,
+                'label' => $cursor->translatedFormat('d M'),
+                'revenue' => $rev,
+                'orders_count' => $cnt,
+                'height_pct' => $heightPct,
+                'is_peak' => $maxDailyRevenue > 0 && $rev >= ($maxDailyRevenue * 0.8),
+                'is_today' => $dateStr === $todayStr,
+                'is_future' => $dateStr > $todayStr,
+            ];
+        }
+
+        // 4. Komposisi Persentase Keuangan Bulan Ini (Nett Mandiri vs Gaji vs Operasional/Topup + Info Restock BCA)
+        if ($monthlySummary !== null) {
+            $monthRestock = (float) ($monthlySummary['restock_expense'] ?? 0);
+            $monthOperational = (float) ($monthlySummary['operational_expense'] ?? 0);
+            $monthSalary = (float) ($monthlySummary['employee_payroll'] ?? 0);
+            $monthNett = (float) ($monthlySummary['net_profit'] ?? ($currentRevenue - $monthOperational - $monthSalary));
+        } else {
+            $monthOutflows = Cashflow::where('outlet_id', $outletId)
+                ->whereBetween('transaction_date', [$periodStart->toDateString(), $effectiveEnd->toDateString()])
+                ->where('type', 'OUTFLOW')
+                ->get();
+
+            $monthRestock = (float) $monthOutflows->where('category', 'RESTOCK_PURCHASE')->sum('amount');
+            $monthSalary = (float) $monthOutflows->where('category', 'SALARY')->sum('amount');
+            $monthOperational = (float) $monthOutflows->filter(function ($cf) {
+                return self::resolveEffectiveAccount($cf->source_account, $cf->category) === 'MANDIRI'
+                    && ! in_array($cf->category, ['SALARY', 'OWNER_WITHDRAWAL'], true);
+            })->sum('amount');
+            $monthNett = $currentRevenue - $monthOperational - $monthSalary;
+        }
+
+        $nettMarginPct = $currentRevenue > 0 ? round(($monthNett / $currentRevenue) * 100, 1) : 0.0;
+        $salaryPct = $currentRevenue > 0 ? round(($monthSalary / $currentRevenue) * 100, 1) : 0.0;
+        $operationalPct = $currentRevenue > 0 ? round(($monthOperational / $currentRevenue) * 100, 1) : 0.0;
+        $restockRatioPct = $currentRevenue > 0 ? round(($monthRestock / $currentRevenue) * 100, 1) : 0.0;
+
+        // Donut SVG 100% dari Gross Mandiri (atau 100% Beban Mandiri jika defisit)
+        $mandiriOutTotal = $monthSalary + $monthOperational;
+        if ($currentRevenue > 0 && $mandiriOutTotal <= $currentRevenue) {
+            $donutSalaryPct = round(($monthSalary / $currentRevenue) * 100, 1);
+            $donutOpsPct = round(($monthOperational / $currentRevenue) * 100, 1);
+            $donutNettPct = max(0.0, round(100 - $donutSalaryPct - $donutOpsPct, 1));
+        } elseif ($mandiriOutTotal > 0) {
+            $donutSalaryPct = round(($monthSalary / $mandiriOutTotal) * 100, 1);
+            $donutOpsPct = max(0.0, round(100 - $donutSalaryPct, 1));
+            $donutNettPct = 0.0;
+        } else {
+            $donutSalaryPct = 0.0;
+            $donutOpsPct = 0.0;
+            $donutNettPct = 0.0;
+        }
+
+        $circumference = 314.16;
+        $strokeNett = ($donutNettPct / 100) * $circumference;
+        $strokeSalary = ($donutSalaryPct / 100) * $circumference;
+        $strokeOps = ($donutOpsPct / 100) * $circumference;
+
+        return [
+            'period_month' => $periodMonth,
+            'period_label' => $periodStart->translatedFormat('F Y'),
+            'prev_period_label' => $prevPeriodStart->translatedFormat('F Y'),
+            'is_current_month' => $isCurrentMonth,
+            'days_in_month' => $daysInMonth,
+            'days_elapsed' => $daysElapsed,
+            'active_days_count' => $activeDaysCount,
+            'current_revenue' => $currentRevenue,
+            'prev_revenue' => $prevRevenue,
+            'mom_diff' => $momDiff,
+            'mom_growth_pct' => $momGrowthPct,
+            'orders_count' => $ordersCount,
+            'avg_daily_revenue' => $avgDailyRevenue,
+            'avg_order_value' => $avgOrderValue,
+            'cash_revenue' => $cashRevenue,
+            'non_cash_revenue' => $nonCashRevenue,
+            'cash_pct' => $cashPct,
+            'non_cash_pct' => $nonCashPct,
+            'max_daily_revenue' => $maxDailyRevenue,
+            'peak_day' => $peakDay,
+            'daily_trend' => $dailyTrend,
+            'month_restock' => $monthRestock,
+            'month_salary' => $monthSalary,
+            'month_operational' => $monthOperational,
+            'month_nett' => $monthNett,
+            'nett_margin_pct' => $nettMarginPct,
+            'salary_pct' => $salaryPct,
+            'operational_pct' => $operationalPct,
+            'restock_ratio_pct' => $restockRatioPct,
+            'donut' => [
+                'circumference' => $circumference,
+                'nett' => [
+                    'label' => 'Nett Profit Mandiri (Siap Split)',
+                    'amount' => max(0.0, $monthNett),
+                    'percentage' => $donutNettPct,
+                    'color' => '#10B981',
+                    'stroke_length' => $strokeNett,
+                    'stroke_offset' => 0,
+                ],
+                'salary' => [
+                    'label' => 'Gaji Karyawan (Mandiri)',
+                    'amount' => $monthSalary,
+                    'percentage' => $donutSalaryPct,
+                    'color' => '#F59E0B',
+                    'stroke_length' => $strokeSalary,
+                    'stroke_offset' => -$strokeNett,
+                ],
+                'operational' => [
+                    'label' => 'Operasional & Topup BCA',
+                    'amount' => $monthOperational,
+                    'percentage' => $donutOpsPct,
+                    'color' => '#FB7185',
+                    'stroke_length' => $strokeOps,
+                    'stroke_offset' => -($strokeNett + $strokeSalary),
+                ],
+            ],
+        ];
+    }
+
+    /**
      * Hitung Saldo 2 Rekening Utama:
      * 1) Rekening BCA (Modal Awal + Topup BCA - Belanja & Restock)
      * 2) Rekening Mandiri (Semua Omset Penjualan - Gaji Dibayar - Operasional - Topup ke BCA - Prive Split)

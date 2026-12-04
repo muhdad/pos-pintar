@@ -204,7 +204,8 @@
                 <span class="text-[10px] font-bold uppercase tracking-wider text-stone-400 px-1.5">Navigasi Cepat:</span>
                 <a href="#pilar-harian" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-[11px] transition">1. Omset, Restock, Gaji &amp; Nett</a>
                 <a href="#rekap-nett" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] transition">2. Alokasi &amp; Rekap MTD</a>
-                <a href="#buku-mutasi" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-[11px] transition">3. Buku Mutasi</a>
+                <a href="#grafik-bulanan" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px] transition">3. Grafik &amp; % Bulan Ini</a>
+                <a href="#buku-mutasi" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-[11px] transition">4. Buku Mutasi</a>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
                 <a href="{{ route('backoffice.restock') }}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-[11px] transition">+ Catat Restock</a>
@@ -442,6 +443,12 @@
                 </div>
             </div>
         </div>
+
+        <!-- SECTION 2B: GRAFIK & PERSENTASE PENDAPATAN BULAN INI -->
+        @include('backoffice.partials.monthly-revenue-analytics', [
+            'monthlyAnalytics' => $monthlyAnalytics ?? [],
+            'canOwner' => true,
+        ])
 
         <!-- SECTION 3: BUKU KAS & RIWAYAT MUTASI KEUANGAN -->
         <div id="buku-mutasi" class="bg-white rounded-2xl border border-stone-200/80 p-5 shadow-sm space-y-4 scroll-mt-4">

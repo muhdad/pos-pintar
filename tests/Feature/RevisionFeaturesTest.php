@@ -763,4 +763,115 @@ class RevisionFeaturesTest extends TestCase
             'status' => 'SETTLED',
         ]);
     }
+
+    public function test_monthly_revenue_chart_and_percentage_breakdown_on_dashboard_and_cashflow(): void
+    {
+        // Bulan berjalan (Des 2026): 1 transaksi CASH (Rp 300.000) & 1 transaksi QRIS (Rp 300.000) = Total Rp 600.000
+        $cashOrder = \App\Models\Order::create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'ORD-CUR-CASH',
+            'status' => 'PAID',
+            'total_amount' => 300000,
+            'discount_amount' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 300000,
+        ]);
+        \App\Models\Payment::create([
+            'order_id' => $cashOrder->id,
+            'method' => 'CASH',
+            'amount' => 300000,
+            'status' => 'SETTLED',
+        ]);
+
+        $qrisOrder = \App\Models\Order::create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'ORD-CUR-QRIS',
+            'status' => 'PAID',
+            'total_amount' => 300000,
+            'discount_amount' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 300000,
+        ]);
+        \App\Models\Payment::create([
+            'order_id' => $qrisOrder->id,
+            'method' => 'QRIS',
+            'amount' => 300000,
+            'status' => 'SETTLED',
+        ]);
+
+        // Pengeluaran Mandiri Rp 150.000 (25.0% dari Gross) -> Nett 75.0%, plus Restock BCA Rp 120.000 (20.0% vs Omset)
+        \App\Models\Cashflow::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->owner->id,
+            'type' => 'OUTFLOW',
+            'category' => 'OPERATIONAL',
+            'amount' => 150000,
+            'source_account' => 'MANDIRI',
+            'transaction_date' => now()->toDateString(),
+            'description' => 'Operasional listrik & gas bulanan',
+            'is_h_minus_one_deduction' => false,
+        ]);
+
+        \App\Models\Cashflow::create([
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->owner->id,
+            'type' => 'OUTFLOW',
+            'category' => 'RESTOCK_PURCHASE',
+            'amount' => 120000,
+            'source_account' => 'BCA',
+            'transaction_date' => now()->toDateString(),
+            'description' => 'Restock bahan utama',
+            'is_h_minus_one_deduction' => false,
+        ]);
+
+        foreach (['/dashboard', '/backoffice/cashflow'] as $url) {
+            $res = $this->actingAs($this->owner)->get($url);
+            $res->assertOk();
+            $res->assertSee('Grafik &amp; Persentase Pendapatan Bulan Ini', false);
+            $res->assertSee('Grafik Omset Harian');
+            $res->assertSee('75.0%');
+            $res->assertSee('25.0%');
+            $res->assertSee('20.0%');
+            $res->assertSee('50.0%');
+            $res->assertSee('Komposisi Pembayaran Bulan Ini');
+        }
+
+        // Uji perbandingan MoM bulan berikutnya (Jan 2027 = Rp 900.000 vs Des 2026 = Rp 600.000 -> +50.0%)
+        $nextMonthDate = now()->copy()->addMonthNoOverflow()->startOfMonth()->addDays(2);
+        $nextMonthKey = $nextMonthDate->format('Y-m');
+        $nextOrder = \App\Models\Order::create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => $this->tenant->id,
+            'outlet_id' => $this->outlet->id,
+            'user_id' => $this->cashier->id,
+            'order_number' => 'ORD-NEXT-001',
+            'status' => 'PAID',
+            'total_amount' => 900000,
+            'discount_amount' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 900000,
+        ]);
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $nextOrder->id)->update([
+            'created_at' => $nextMonthDate,
+            'updated_at' => $nextMonthDate,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->get("/dashboard?month={$nextMonthKey}")
+            ->assertOk()
+            ->assertSee('+50.0%');
+
+        $this->actingAs($this->owner)
+            ->get("/backoffice/cashflow?filter_month={$nextMonthKey}")
+            ->assertOk()
+            ->assertSee('+50.0%');
+    }
 }

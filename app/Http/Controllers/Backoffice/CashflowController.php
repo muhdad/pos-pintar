@@ -8,6 +8,7 @@ use App\Models\Outlet;
 use App\Models\Tenant;
 use App\Services\Export\ExcelExportService;
 use App\Services\Finance\CashflowService;
+use App\Services\Hr\PayrollService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,7 @@ class CashflowController extends Controller
      * Dashboard Arus Kas & Analisis Perputaran Uang (Omzet H-1 vs Belanja Hari Ini).
      * Terbatas hanya untuk SUPERADMIN, OWNER, dan FINANCE.
      */
-    public function index(Request $request): View
+    public function index(Request $request, PayrollService $payrollService): View
     {
         $tenant = $request->user()?->tenant ?? Tenant::first();
         $outlet = $tenant?->outlets()->first() ?? Outlet::first();
@@ -65,6 +66,11 @@ class CashflowController extends Controller
         ];
         $ledgerSummary['net_balance'] = $ledgerSummary['total_inflow'] - $ledgerSummary['total_outflow'];
         $accountCapitalSummary = $this->cashflowService->getAccountAndCapitalSummary($outlet->id);
+        $chartMonth = ($selectedMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', (string) $selectedMonth))
+            ? $selectedMonth
+            : Carbon::parse($selectedDate)->format('Y-m');
+        $monthlyPayrollSummary = $payrollService->getMonthlyFinancialSummary($tenant->id, $outlet->id, $chartMonth);
+        $monthlyAnalytics = $this->cashflowService->getMonthlyRevenueAnalytics($outlet->id, $chartMonth, $monthlyPayrollSummary);
 
         return view('backoffice.cashflow.index', compact(
             'tenant',
@@ -75,7 +81,8 @@ class CashflowController extends Controller
             'selectedMonth',
             'filters',
             'ledgerSummary',
-            'accountCapitalSummary'
+            'accountCapitalSummary',
+            'monthlyAnalytics'
         ));
     }
 
